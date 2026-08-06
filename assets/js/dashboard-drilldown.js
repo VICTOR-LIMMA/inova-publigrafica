@@ -1,11 +1,11 @@
 /* Torna os indicadores do dashboard clicáveis e mostra os lançamentos que formam cada valor. */
 (function () {
   const mapping = {
-    'Pedidos abertos': 'abertos',
-    'Produção': 'em_producao',
-    'Prontos': 'prontos',
-    'Atrasados': 'atrasados',
-    'Pedidos INOVA': 'inova',
+    'Arte-Final': 'status_arte_final',
+    'Produção': 'status_producao',
+    'Parcialmente Entregue': 'status_parcialmente_entregue',
+    'Disponível para Retirada': 'status_disponivel_retirada',
+    'Entregue': 'status_entregue',
     'Vendas': 'vendas',
     'Recebido': 'recebido',
     'Valores a receber': 'receber',

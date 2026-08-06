@@ -346,6 +346,8 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(pending['itens'][0]['saldo'], 60)
         _, production = self.request(f'/api/dashboard/detalhes?tipo=em_producao&{period}')
         self.assertEqual(production['itens'][0]['status'], 'Produção')
+        _, production_status = self.request(f'/api/dashboard/detalhes?tipo=status_producao&{period}')
+        self.assertEqual(production_status['itens'][0]['status'], 'Produção')
 
 
     def test_registrar_venda_rapida_e_exibir_no_dashboard(self):

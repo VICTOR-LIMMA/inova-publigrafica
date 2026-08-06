@@ -13,6 +13,16 @@ FINAL_STATUSES = {"Entregue", "Entregue", "Cancelado"}
 DETAIL_TYPES = {
     "abertos", "em_producao", "prontos", "atrasados", "inova", "vendas",
     "recebido", "receber", "vendas_rapidas", "saldo_total",
+    "status_arte_final", "status_producao", "status_parcialmente_entregue",
+    "status_disponivel_retirada", "status_entregue",
+}
+
+STATUS_DETAIL_TYPES = {
+    "status_arte_final": "Arte-Final",
+    "status_producao": "Produção",
+    "status_parcialmente_entregue": "Parcialmente Entregue",
+    "status_disponivel_retirada": "Disponível para Retirada",
+    "status_entregue": "Entregue",
 }
 
 
@@ -59,7 +69,9 @@ class DashboardDetailsService:
             quick = [item for item in quick if item.get("criador_id") == user["id"]]
 
         in_period = lambda item: self._in_period(item["data"], start, end)
-        if detail_type == "abertos":
+        if detail_type in STATUS_DETAIL_TYPES:
+            items = [item for item in orders if in_period(item) and item["status"] == STATUS_DETAIL_TYPES[detail_type]]
+        elif detail_type == "abertos":
             items = [item for item in orders if in_period(item) and item["status"] not in FINAL_STATUSES]
         elif detail_type == "em_producao":
             items = [item for item in orders if in_period(item) and item["status"] == "Produção"]
