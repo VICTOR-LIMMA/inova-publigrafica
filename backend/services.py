@@ -1,0 +1,269 @@
+"""Regras de persistência e validação dos registros legados."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .database import database_connection
+from .errors import ValidationError
+from .sequences import SequenceService
+
+
+class RecordService:
+    def __init__(self, database_path: Path):
+        self.database_path = database_path
+        self.sequences = SequenceService(database_path)
+
+    def list(self, category: str) -> list[dict[str, Any]]:
+        with database_connection(self.database_path) as connection:
+            rows = connection.execute(
+                "SELECT dados_json FROM registros WHERE categoria = ? ORDER BY atualizado_em DESC", (category,)
+            ).fetchall()
+
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                records.append(json.loads(row["dados_json"]))
+            except json.JSONDecodeError:
+                # O registro continua preservado no banco; ele apenas não é exposto até ser reparado manualmente.
+                continue
+        return records
+
+    def save(self, category: str, data: Any, actor: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not isinstance(data, dict):
+            raise ValidationError("O corpo da requisição deve ser um objeto JSON.")
+
+        record_id = data.get("id")
+        number = data.get("numero", data.get("number"))
+        if not isinstance(record_id, str) or not record_id.strip():
+            raise ValidationError("O campo 'id' é obrigatório.")
+        if number is None or str(number).strip() == "":
+            raise ValidationError("O campo 'numero' é obrigatório.")
+        if len(record_id) > 200 or len(str(number)) > 100:
+            raise ValidationError("Identificador ou número inválido.")
+        numeric_number = self._number_as_integer(number)
+        sequence_type = self._sequence_type(category, data)
+
+        timestamp = datetime.now(timezone.utc).isoformat()
+        data["atualizadoEm"] = timestamp
+        try:
+            payload = json.dumps(data, ensure_ascii=False)
+        except (TypeError, ValueError) as error:
+            raise ValidationError("Os dados não podem ser convertidos para JSON.") from error
+        client = self._client_name(category, data)
+
+        with database_connection(self.database_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT categoria, numero, dados_json FROM registros WHERE id = ?", (record_id,)
+            ).fetchone()
+            previous_document = None
+            if existing is not None and category == "documento":
+                try:
+                    previous_document = json.loads(existing["dados_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    previous_document = {}
+                if actor and actor.get("perfil") == "vendedor":
+                    self._validate_vendor_document_update(previous_document, data)
+            if category == "documento":
+                self._validate_document_delivery_date(data, existing is None)
+                self._apply_partial_delivery_status(data)
+                self._apply_payment_state(data)
+                previous_creator = (previous_document or {}).get("criadoPor")
+                if previous_creator:
+                    data["criadoPor"] = previous_creator
+                elif actor:
+                    data["criadoPor"] = {
+                        "id": actor.get("id"), "nome": actor.get("nome"), "login": actor.get("login"),
+                    }
+                payload = json.dumps(data, ensure_ascii=False)
+            must_check_duplicate = existing is None
+            if existing is not None:
+                if existing["categoria"] != category:
+                    raise ValidationError("O registro não pode mudar de categoria.")
+                if str(existing["numero"]) != str(number):
+                    raise ValidationError("O número de um registro existente não pode ser alterado.")
+                must_check_duplicate = self._sequence_type(category, existing["dados_json"]) != sequence_type
+
+            if must_check_duplicate:
+                duplicate_rows = connection.execute(
+                    "SELECT id, dados_json FROM registros WHERE categoria = ? AND numero = ? AND id != ?",
+                    (category, str(number), record_id),
+                ).fetchall()
+                if any(self._sequence_type(category, row["dados_json"]) == sequence_type for row in duplicate_rows):
+                    raise ValidationError("Este número já está em uso para este tipo de documento.")
+
+            self.sequences.register_existing(connection, sequence_type, numeric_number)
+            connection.execute(
+                """
+                INSERT INTO registros (id, categoria, numero, cliente, status, atualizado_em, dados_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    numero = excluded.numero,
+                    cliente = excluded.cliente,
+                    status = excluded.status,
+                    atualizado_em = excluded.atualizado_em,
+                    dados_json = excluded.dados_json
+                """,
+                (record_id, category, str(number), client, str(data.get("status", "")), timestamp, payload),
+            )
+        return data
+
+    def delete(self, category: str, record_id: str) -> bool:
+        if not record_id or len(record_id) > 200:
+            raise ValidationError("Identificador inválido.")
+        with database_connection(self.database_path) as connection:
+            result = connection.execute(
+                "DELETE FROM registros WHERE id = ? AND categoria = ?", (record_id, category)
+            )
+        return result.rowcount > 0
+
+    @staticmethod
+    def _validate_document_delivery_date(document: dict[str, Any], is_new: bool) -> None:
+        if str(document.get("tipo", "")) != "Pedido" or not is_new:
+            return
+        deadline = str(document.get("prazoEntrega") or "")
+        try:
+            datetime.strptime(deadline, "%Y-%m-%d")
+        except ValueError as error:
+            raise ValidationError("Informe a data de entrega do pedido.") from error
+
+    @staticmethod
+    def _client_name(category: str, data: dict[str, Any]) -> str:
+        if category == "os":
+            return str(data.get("cliente", ""))
+        nested_client = data.get("cliente")
+        if isinstance(nested_client, dict):
+            return str(data.get("clienteNome", nested_client.get("nome", "")))
+        return str(data.get("clienteNome", ""))
+
+    @staticmethod
+    def _number_as_integer(value: Any) -> int:
+        try:
+            number = int(str(value))
+        except (TypeError, ValueError) as error:
+            raise ValidationError("O número deve possuir entre 000001 e 999999.") from error
+        if not 1 <= number <= 999_999:
+            raise ValidationError("O número deve possuir entre 000001 e 999999.")
+        return number
+
+    @staticmethod
+    def _sequence_type(category: str, data: dict[str, Any] | str) -> str:
+        if category == "os":
+            return "os"
+        if isinstance(data, str):
+            try:
+                data = json.loads(data)
+            except json.JSONDecodeError:
+                data = {}
+        document_type = data.get("tipo", data.get("tipoDocumento", "")) if isinstance(data, dict) else ""
+        normalized = unicodedata.normalize("NFKD", str(document_type)).encode("ascii", "ignore").decode().lower()
+        return "pedido" if normalized.strip() == "pedido" else "orcamento"
+
+    @staticmethod
+    def _validate_vendor_document_update(previous: dict[str, Any], incoming: dict[str, Any]) -> None:
+        protected = (
+            "numero", "number", "tipo", "data", "loja", "cliente", "descReais", "descPerc",
+            "subtotal", "total", "validade", "formaPagamento", "criadoPor",
+        )
+        if any(previous.get(field) != incoming.get(field) for field in protected):
+            raise ValidationError("Vendedores podem alterar somente o status e o valor pago de pedidos já lançados.")
+        RecordService._validate_vendor_item_delivery_status(previous.get("items"), incoming.get("items"))
+        if str(incoming.get("status", "")) not in {
+            "Arte-Final", "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
+        }:
+            raise ValidationError("Status de pedido inválido.")
+        total = RecordService._payment_number(previous.get("total", 0))
+        previous_payments = RecordService._payments(previous)
+        incoming_payments = RecordService._payments(incoming)
+        if incoming_payments[:len(previous_payments)] != previous_payments:
+            raise ValidationError("Pagamentos já registrados não podem ser alterados.")
+        paid = sum(payment["valor"] for payment in incoming_payments)
+        if paid < 0 or paid > total:
+            raise ValidationError("O valor pago deve estar entre zero e o total do pedido.")
+        incoming["pagamentos"] = incoming_payments
+        incoming["valorPago"] = paid
+        incoming["valorRestante"] = max(0, total - paid)
+
+    @staticmethod
+    def _validate_vendor_item_delivery_status(previous_items: Any, incoming_items: Any) -> None:
+        """Permite ao vendedor registrar somente a entrega de cada item do pedido."""
+        if not isinstance(previous_items, list) or not isinstance(incoming_items, list):
+            raise ValidationError("Itens do pedido inválidos.")
+        if len(previous_items) != len(incoming_items):
+            raise ValidationError("Vendedores não podem adicionar ou remover itens de pedidos já lançados.")
+        allowed_statuses = {"Pendente", "Disponível para Retirada", "Entregue"}
+        for previous, incoming in zip(previous_items, incoming_items):
+            if not isinstance(previous, dict) or not isinstance(incoming, dict):
+                raise ValidationError("Itens do pedido inválidos.")
+            previous_content = {key: value for key, value in previous.items() if key != "entregaStatus"}
+            incoming_content = {key: value for key, value in incoming.items() if key != "entregaStatus"}
+            if previous_content != incoming_content:
+                raise ValidationError("Vendedores podem alterar somente a situação de entrega de cada item.")
+            status = str(incoming.get("entregaStatus") or "Pendente")
+            if status not in allowed_statuses:
+                raise ValidationError("Situação de entrega do item inválida.")
+            incoming["entregaStatus"] = status
+
+    @staticmethod
+    def _apply_partial_delivery_status(document: dict[str, Any]) -> None:
+        """Marca o pedido quando somente parte dos itens foi entregue."""
+        if str(document.get("tipo", "")) != "Pedido":
+            return
+        items = document.get("items")
+        if not isinstance(items, list) or not items:
+            return
+        delivered = sum(
+            1 for item in items
+            if isinstance(item, dict) and str(item.get("entregaStatus") or "Pendente") == "Entregue"
+        )
+        if 0 < delivered < len(items):
+            document["status"] = "Parcialmente Entregue"
+
+    @staticmethod
+    def _payment_number(value: Any) -> float:
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError) as error:
+            raise ValidationError("Valor de pagamento inválido.") from error
+
+    @staticmethod
+    def _payments(document: dict[str, Any]) -> list[dict[str, Any]]:
+        raw = document.get("pagamentos")
+        paid = RecordService._payment_number(document.get("valorPago", 0))
+        # Mantém a compatibilidade com documentos antigos, que guardavam apenas
+        # valorPago e formaPagamento, antes da lista detalhada de pagamentos.
+        if raw is None or (isinstance(raw, list) and not raw and paid > 0):
+            raw = [] if paid == 0 else [{"valor": paid, "forma": document.get("formaPagamento") or "Outro"}]
+        if not isinstance(raw, list):
+            raise ValidationError("Pagamentos inválidos.")
+        normalized = []
+        for payment in raw:
+            if not isinstance(payment, dict):
+                raise ValidationError("Pagamento inválido.")
+            value = RecordService._payment_number(payment.get("valor"))
+            if value <= 0:
+                raise ValidationError("O pagamento deve ser maior que zero.")
+            normalized.append({"valor": value, "forma": str(payment.get("forma") or "Outro")})
+        return normalized
+
+    @staticmethod
+    def _apply_payment_state(document: dict[str, Any]) -> None:
+        if str(document.get("tipo", "")) != "Pedido":
+            return
+        total = RecordService._payment_number(document.get("total", 0))
+        payments = RecordService._payments(document)
+        paid = sum(payment["valor"] for payment in payments)
+        if paid > total:
+            raise ValidationError("O valor pago não pode ser maior que o total do pedido.")
+        remaining = max(0, total - paid)
+        document["pagamentos"] = payments
+        document["valorPago"] = paid
+        document["valorRestante"] = remaining
+        if document.get("status") == "Entregue" and remaining > 0.005:
+            raise ValidationError("Não foi possível marcar como material retirado: há pagamento pendente.")

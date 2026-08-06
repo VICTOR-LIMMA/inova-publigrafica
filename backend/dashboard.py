@@ -1,0 +1,209 @@
+"""Indicadores do dashboard com pedidos estruturados e documentos da tela principal."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter, defaultdict
+from datetime import date, timedelta
+
+from .database import database_connection
+
+
+class DashboardService:
+    def __init__(self, path):
+        self.path = path
+
+    def data(self, query, user):
+        loja = query.get("loja", [""])[0]
+        vendedor = query.get("vendedor", [""])[0]
+        status_filter = query.get("status", [""])[0].strip()
+        inicio = query.get("inicio", [""])[0]
+        fim = query.get("fim", [""])[0]
+        today = date.today().isoformat()
+        if not inicio and not fim:
+            inicio = (date.today() - timedelta(days=6)).isoformat()
+            fim = today
+        if user["perfil"] == "gerente":
+            loja = user["loja_id"] or "__nenhuma__"
+        if user["perfil"] == "vendedor":
+            vendedor = user["id"]
+
+        where, args = [], []
+        for field, value in (("loja_id", loja), ("vendedor_id", vendedor), ("status", status_filter)):
+            if value:
+                where.append(field + " = ?")
+                args.append(value)
+        if inicio:
+            where.append("data_pedido >= ?")
+            args.append(inicio)
+        if fim:
+            where.append("data_pedido <= ?")
+            args.append(fim)
+        sql_where = " WHERE " + " AND ".join(where) if where else ""
+
+        quick_where, quick_args = [], []
+        if inicio:
+            quick_where.append("data_venda >= ?")
+            quick_args.append(inicio)
+        if fim:
+            quick_where.append("data_venda <= ?")
+            quick_args.append(fim)
+        if loja:
+            quick_where.append("loja = ?")
+            quick_args.append(loja)
+        if user["perfil"] == "vendedor":
+            quick_where.append("usuario_id = ?")
+            quick_args.append(user["id"])
+        quick_where.insert(0, "cancelado_em IS NULL")
+        quick_sql_where = " WHERE " + " AND ".join(quick_where)
+
+        with database_connection(self.path) as connection:
+            rows = connection.execute(
+                "SELECT * FROM pedidos" + sql_where + " ORDER BY criado_em DESC", args
+            ).fetchall()
+            legacy_rows = connection.execute(
+                "SELECT numero, dados_json, atualizado_em FROM registros WHERE categoria = 'documento'"
+            ).fetchall()
+            overdue_order_rows = connection.execute(
+                "SELECT status, prazo_entrega FROM pedidos WHERE prazo_entrega IS NOT NULL AND prazo_entrega < ?",
+                (today,),
+            ).fetchall()
+            quick_sales = connection.execute(
+                "SELECT descricao, valor_vendido, valor_pago, vendedor, data_venda "
+                "FROM vendas_rapidas" + quick_sql_where + " ORDER BY data_venda DESC, criado_em DESC LIMIT 20",
+                quick_args,
+            ).fetchall()
+            quick_summary = connection.execute(
+                "SELECT COALESCE(SUM(valor_vendido), 0) AS vendido, COALESCE(SUM(valor_pago), 0) AS pago "
+                "FROM vendas_rapidas" + quick_sql_where,
+                quick_args,
+            ).fetchone()
+            quick_by_day = connection.execute(
+                "SELECT data_venda, COALESCE(SUM(valor_vendido), 0) AS total FROM vendas_rapidas"
+                + quick_sql_where + " GROUP BY data_venda",
+                quick_args,
+            ).fetchall()
+
+        result = self._empty_result()
+        result["atrasados"] = sum(
+            1 for row in overdue_order_rows if self._is_overdue(row["status"], row["prazo_entrega"], today)
+        )
+        status_count = Counter()
+        product_count = Counter()
+        sales_by_day = defaultdict(float)
+
+        for row in rows:
+            order = dict(row)
+            self._add_order(result, status_count, product_count, sales_by_day, order, today)
+
+        for row in legacy_rows:
+            try:
+                document = json.loads(row["dados_json"])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            # Documentos de orçamento não representam uma venda no dashboard.
+            if document.get("tipo") != "Pedido":
+                continue
+            legacy_deadline = str(document.get("prazoEntrega") or "")
+            if self._is_overdue(document.get("status"), legacy_deadline, today):
+                result["atrasados"] += 1
+            document_date = str(document.get("data") or "")
+            document_status = str(document.get("status") or "")
+            if (inicio and document_date < inicio) or (fim and document_date > fim):
+                continue
+            if status_filter and document_status != status_filter:
+                continue
+            order = {
+                "numero": document.get("number") or row["numero"],
+                "status": document_status,
+                "total": self._number(document.get("total")),
+                "saldo": self._number(document.get("valorRestante")),
+                "valor_pago": self._number(document.get("valorPago")),
+                "data_pedido": document_date,
+                "prazo_entrega": legacy_deadline,
+                "cliente_nome": (document.get("cliente") or {}).get("nome", "Consumidor final"),
+                "itens": document.get("items") or [],
+            }
+            self._add_order(result, status_count, product_count, sales_by_day, order, today)
+
+        result["vendas_rapidas"] = [dict(row) for row in quick_sales]
+        result["vendas_rapidas_total"] = self._number(quick_summary["vendido"])
+        result["vendas_rapidas_recebido"] = self._number(quick_summary["pago"])
+        quick_pending = result["vendas_rapidas_total"] - result["vendas_rapidas_recebido"]
+        result["saldo_total"] = result["vendas_mes"] + result["vendas_rapidas_total"]
+        result["valores_a_receber"] = result["saldo_a_receber"] + quick_pending
+        for row in quick_by_day:
+            sales_by_day[str(row["data_venda"])] += self._number(row["total"])
+
+        result["por_status"] = [
+            {"status": status, "total": total} for status, total in sorted(status_count.items())
+        ]
+        result["produtos_mais_vendidos"] = [
+            {"descricao": description, "quantidade": quantity}
+            for description, quantity in product_count.most_common(8)
+        ]
+        result["vendas_por_dia"] = [
+            {"data": day, "total": total} for day, total in sorted(sales_by_day.items())
+        ]
+        if user["perfil"] == "producao":
+            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "saldo_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido"):
+                result.pop(field, None)
+        return result
+
+    @staticmethod
+    def _empty_result():
+        return {
+            "pedidos_abertos": 0, "em_producao": 0, "prontos": 0, "atrasados": 0,
+            "pedidos_inova": 0,
+            "vendas_dia": 0.0, "vendas_mes": 0.0, "recebido_mes": 0.0,
+            "saldo_a_receber": 0.0, "por_status": [], "por_loja": [],
+            "por_pagamento": [], "vendas_por_dia": [], "produtos_mais_vendidos": [],
+            "ultimos_pedidos": [], "entregas_hoje": [],
+            "vendas_rapidas": [], "vendas_rapidas_total": 0.0, "vendas_rapidas_recebido": 0.0,
+            "saldo_total": 0.0, "valores_a_receber": 0.0,
+        }
+
+    def _add_order(self, result, status_count, product_count, sales_by_day, order, today):
+        status = str(order.get("status") or "Sem status")
+        total = self._number(order.get("total"))
+        saldo = self._number(order.get("saldo"))
+        paid = self._number(order.get("valor_pago"))
+        day = str(order.get("data_pedido") or "")
+        status_count[status] += 1
+        if status not in {"Entregue", "Entregue", "Cancelado"}:
+            result["pedidos_abertos"] += 1
+        if status == "Produção":
+            result["em_producao"] += 1
+        if status == "Arte-Final":
+            result["pedidos_inova"] += 1
+        if status in {"Disponível para Retirada", "Pronto"}:
+            result["prontos"] += 1
+        deadline = str(order.get("prazo_entrega") or "")
+        if day == today:
+            result["vendas_dia"] += total
+        # Os pedidos já chegam filtrados pelo período solicitado no dashboard.
+        # Assim, os cartões e suas listas detalhadas sempre apresentam o mesmo recorte.
+        result["vendas_mes"] += total
+        result["recebido_mes"] += paid
+        result["saldo_a_receber"] += saldo
+        if day:
+            sales_by_day[day] += total
+        for item in order.get("itens", []):
+            description = str(item.get("descricao") or item.get("desc") or "").strip()
+            if description:
+                product_count[description] += self._number(item.get("quantidade", item.get("qtd", 0)))
+        result["ultimos_pedidos"].append({
+            "numero": order.get("numero"), "status": status, "total": total,
+            "prazo_entrega": deadline,
+        })
+
+    @staticmethod
+    def _is_overdue(status, deadline, today):
+        return bool(deadline and str(deadline) < today and str(status) not in {"Entregue", "Entregue", "Cancelado"})
+
+    @staticmethod
+    def _number(value):
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0

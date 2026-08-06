@@ -1,0 +1,41 @@
+*{margin:0;padding:0;box-sizing:border-box;font-family:Arial,sans-serif}
+body{background:#eef2f7;color:#333;padding:30px}
+.container{max-width:1100px;margin:auto;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.12);overflow:hidden}
+.abas{display:flex;gap:8px;padding:14px 22px;background:#fff;border-bottom:1px solid #e6e6e6}.aba-botao{background:#e9eef5;color:#38506d}.aba-botao.ativa{background:#0b5ed7;color:#fff}.aba-conteudo{display:none}.aba-conteudo.ativa{display:block}
+.topo{display:flex;justify-content:space-between;align-items:center;padding:25px;background:#f7faff;color:#26364a;border-bottom:3px solid #0b5ed7}
+.topo h2{color:#0b5ed7}
+.orcamento-info{display:grid;grid-template-columns:auto 115px auto 115px;align-items:center;column-gap:6px;row-gap:5px;min-width:auto}.orcamento-info h2{grid-column:1/-1}.orcamento-info label{margin:0}.orcamento-info input,.orcamento-info select{margin:0;padding:8px}.orcamento-info select{margin-bottom:0}
+#campoValidade,#camposPedido{display:none}body.tipo-orcamento #campoValidade,body.tipo-pedido #camposPedido{display:block}.pagamento-valores{margin:12px 0}
+.empresa{display:flex;align-items:center}.logo{display:block;width:235px;height:auto;object-fit:contain;margin-bottom:6px}
+.whatsapp-linha{display:flex;align-items:center;gap:5px;white-space:nowrap}.whatsapp-icone{width:15px;height:15px;fill:#25d366;flex:none}
+.card{margin:22px;padding:20px;background:#fff;border:1px solid #e6e6e6;border-radius:12px}.card h2{margin-bottom:18px;color:#0b5ed7}
+.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.historico{margin-top:0}.ajuda{margin:-8px 0 12px;color:#666;font-size:13px}.lista-historico{display:grid;gap:8px}.historico-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #e6e6e6;border-radius:8px}.historico-item span:last-of-type{color:#666;font-size:13px}.historico-item>div{display:flex;gap:7px}.historico-item button{padding:7px 10px;background:#0d6efd;color:#fff}.historico-item .btn-excluir{background:#dc3545}
+.os-previa-imagem{display:block;max-width:420px;max-height:300px;margin-top:8px;border:1px solid #d8d8d8;border-radius:8px;object-fit:contain}
+.os-miniatura{width:54px;height:54px;object-fit:cover;vertical-align:middle;margin-right:10px;border-radius:6px}
+.os-acoes-topo{display:flex;justify-content:flex-end;margin:-48px 0 18px}.os-acoes-topo button{background:#198754;color:#fff}
+label{display:block;margin-bottom:6px;font-weight:bold}
+input,select,textarea{width:100%;padding:11px;border:1px solid #cfcfcf;border-radius:8px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#0b5ed7;box-shadow:0 0 0 3px rgba(11,94,215,.15)}
+table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#0b5ed7;color:#fff;padding:12px}td{padding:10px;border-bottom:1px solid #ececec}#tabelaItens th:first-child{width:55%}#tabelaItens th:nth-child(2){width:10%}#tabelaItens th:nth-child(3){width:16%}#tabelaItens th:nth-child(4){width:15%}#tabelaItens th:last-child{width:4%}.remover-item{padding:7px 11px;background:#dc3545;color:#fff}
+button{border:none;border-radius:8px;padding:12px 18px;cursor:pointer;font-weight:bold;transition:.2s}
+#btnAdicionar{margin-top:15px;background:#198754;color:#fff}#btnAdicionar:hover{background:#157347}
+.acoes{display:flex;justify-content:flex-end;gap:12px;padding:22px;background:#f7f7f7}
+#novo{background:#6c757d;color:#fff}#salvar{background:#0d6efd;color:#fff}#pdf{background:#dc3545;color:#fff}#imprimir{background:#198754;color:#fff}
+button:hover{transform:translateY(-2px);filter:brightness(.95)}
+.linha{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:12px}.linha label{width:180px}
+.total{border-top:2px solid #ddd;padding-top:12px;font-size:20px;font-weight:bold}
+@page{size:A4 portrait;margin:8mm}
+@media print{
+body{background:#fff;padding:0;font-size:9px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.container{max-width:none;width:100%;box-shadow:none;border-radius:0;overflow:visible}
+.topo{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:14px;padding:9px 12px;min-height:0}.empresa{min-width:0}.logo{width:120px;height:auto;margin-bottom:3px}.empresa p{font-size:8px}.orcamento-info{justify-self:end}.orcamento-info h2{font-size:13px;margin-bottom:3px}
+.orcamento-info{display:grid;grid-template-columns:auto 115px auto 115px;align-items:center;column-gap:4px;row-gap:2px;min-width:auto}.orcamento-info h2{grid-column:1/-1}.orcamento-info label{margin:0;font-size:8px}.orcamento-info input,.orcamento-info select{margin:0;padding:3px 4px;font-size:8px}
+.card{margin:5px 0;padding:8px;border:0;border-radius:0;break-inside:avoid;page-break-inside:avoid}.card h2{margin-bottom:7px;font-size:13px}
+.grid-2{gap:5px 10px}label{margin-bottom:2px;font-size:8px}input,select,textarea{padding:4px 6px;min-height:0;font-size:9px;border-radius:4px}textarea{height:38px;resize:none}
+th{padding:5px;font-size:8px}td{padding:4px}#tabelaItens input{padding:3px 4px}.remover-item,.acoes,#btnAdicionar,#secaoHistorico,#abaOs .historico,.abas{display:none}
+#osImagem,#osNomeImagem,.os-acoes-topo{display:none}
+.ocultar-na-impressao{display:none!important}
+.linha{gap:10px;margin-bottom:5px}.linha label{width:110px}.total{padding-top:6px;font-size:12px}
+}
+@media(max-width:768px){.topo{flex-direction:column;gap:20px}.grid-2{grid-template-columns:1fr}.acoes{flex-wrap:wrap}}

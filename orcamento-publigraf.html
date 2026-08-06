@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inova Digital · Orçamentos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#132743;
+    --ink-2:#1f3a5f;
+    --paper:#faf7f1;
+    --paper-2:#f2ede2;
+    --card:#ffffff;
+    --line:#e4ddcd;
+    --line-strong:#d2c9b3;
+    --text:#211d16;
+    --text-soft:#6b6455;
+    --text-faint:#a39c8a;
+    --orange:#e07a2e;
+    --orange-dark:#b35a18;
+    --cyan:#1b8f9e;
+    --magenta:#a13a63;
+    --yellow:#d9a020;
+    --danger:#b8402f;
+    --success:#2f7d55;
+    --radius:10px;
+    --shadow: 0 1px 2px rgba(19,39,67,.04), 0 6px 20px rgba(19,39,67,.05);
+    --font-display:'Space Grotesk', sans-serif;
+    --font-body:'Inter', sans-serif;
+    --font-mono:'JetBrains Mono', monospace;
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--paper);
+    background-image:
+      radial-gradient(circle at 1px 1px, rgba(19,39,67,.05) 1px, transparent 0);
+    background-size: 22px 22px;
+    color:var(--text);
+    font-family:var(--font-body);
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  body.auth-pending .shell, body.auth-pending .toast{ display:none; }
+  body.auth-pending #loginOverlay{ display:block; }
+
+  ::selection{ background: rgba(224,122,46,.25); }
+
+  input, select, textarea, button { font-family: inherit; }
+
+  a{ color:inherit; }
+
+  /* ---------- Registration mark signature ---------- */
+  .regmark{
+    width:18px;height:18px;flex:none;
+  }
+  .regmark svg{ width:100%; height:100%; display:block; }
+
+  /* ---------- Shell ---------- */
+  .shell{
+    max-width:1180px;
+    margin:0 auto;
+    padding: 28px 24px 80px;
+  }
+
+  /* ---------- Top identity bar ---------- */
+  .topbar{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:24px;
+    flex-wrap:wrap;
+    padding-bottom:20px;
+    border-bottom:2px solid var(--ink);
+    margin-bottom:22px;
+  }
+  .brand{ display:flex; gap:14px; align-items:flex-start; }
+  .brand-mark{
+    width:46px;height:46px;border-radius:9px;
+    background:var(--ink);
+    display:flex;align-items:center;justify-content:center;
+    flex:none;
+    position:relative;
+    overflow:hidden;
+  }
+  .brand-mark .regmark{ width:26px;height:26px; }
+  .brand-mark .regmark svg circle, .brand-mark .regmark svg line{ stroke:var(--paper); }
+  .brand-name{
+    font-family:var(--font-display);
+    font-weight:700;
+    font-size:26px;
+    letter-spacing:-.02em;
+    line-height:1;
+    color:var(--ink);
+    margin:2px 0 6px;
+  }
+  .brand-name span{ color:var(--orange); }
+  .brand-sub{
+    font-size:11.5px;
+    color:var(--text-soft);
+    line-height:1.6;
+    max-width:360px;
+  }
+  .brand-sub b{ color:var(--text); font-weight:600; }
+
+  .doc-meta{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    padding:14px 16px;
+    min-width:300px;
+  }
+  .doc-meta-head{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:12px;
+  }
+  .doc-meta-title{
+    font-family:var(--font-display);
+    font-weight:600;
+    font-size:13px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--ink);
+    display:flex; align-items:center; gap:8px;
+  }
+  .doc-meta-num{
+    font-family:var(--font-mono);
+    font-size:13px;
+    color:var(--orange-dark);
+    font-weight:600;
+  }
+  .meta-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+  }
+
+  /* ---------- Tabs ---------- */
+  .tabs{
+    display:flex;
+    gap:6px;
+    margin-bottom:20px;
+  }
+  .tab{
+    font-family:var(--font-display);
+    font-weight:600;
+    font-size:13px;
+    letter-spacing:.02em;
+    padding:10px 18px;
+    border-radius:8px 8px 0 0;
+    border:1px solid var(--line);
+    border-bottom:none;
+    background:var(--paper-2);
+    color:var(--text-soft);
+    cursor:pointer;
+  }
+  .tab.active{
+    background:var(--card);
+    color:var(--ink);
+    border-color:var(--line);
+    box-shadow: 0 -2px 0 var(--orange) inset;
+  }
+
+  /* ---------- Field basics ---------- */
+  label{
+    display:block;
+    font-size:11px;
+    font-weight:600;
+    letter-spacing:.03em;
+    text-transform:uppercase;
+    color:var(--text-soft);
+    margin-bottom:6px;
+  }
+  .field input, .field select, .field textarea{
+    width:100%;
+    border:1px solid var(--line-strong);
+    background:#fffdf9;
+    border-radius:7px;
+    padding:9px 11px;
+    font-size:14px;
+    color:var(--text);
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus{
+    outline:none;
+    border-color:var(--orange);
+    box-shadow:0 0 0 3px rgba(224,122,46,.14);
+  }
+  .field input[readonly]{
+    background:var(--paper-2);
+    color:var(--ink);
+    font-family:var(--font-mono);
+    font-weight:600;
+  }
+  .field{ margin-bottom:0; }
+
+  /* ---------- Layout grid ---------- */
+  .layout{
+    display:grid;
+    grid-template-columns: 1fr 300px;
+    gap:20px;
+    align-items:start;
+  }
+  @media (max-width: 880px){
+    .layout{ grid-template-columns:1fr; }
+  }
+
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:12px;
+    box-shadow:var(--shadow);
+    padding:20px 22px;
+    margin-bottom:20px;
+  }
+  .card-title{
+    font-family:var(--font-display);
+    font-weight:600;
+    font-size:15px;
+    color:var(--ink);
+    margin:0 0 16px;
+    display:flex;
+    align-items:center;
+    gap:9px;
+    padding-bottom:12px;
+    border-bottom:1px solid var(--line);
+  }
+  .card-title .num{
+    font-family:var(--font-mono);
+    font-size:11px;
+    color:var(--orange-dark);
+    background:rgba(224,122,46,.12);
+    padding:2px 7px;
+    border-radius:20px;
+  }
+
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .grid2 + .grid2{ margin-top:14px; }
+
+  /* ---------- Items table ---------- */
+  .items-wrap{ overflow-x:auto; border-radius:8px; border:1px solid var(--line); }
+  table.items{
+    width:100%;
+    border-collapse:collapse;
+    min-width:560px;
+  }
+  table.items thead th{
+    background:var(--ink);
+    color:#e9e2d2;
+    text-align:left;
+    font-family:var(--font-display);
+    font-weight:600;
+    font-size:11px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    padding:10px 12px;
+  }
+  table.items thead th.num{ text-align:right; }
+  table.items tbody td{
+    padding:7px 8px;
+    border-bottom:1px solid var(--line);
+    vertical-align:middle;
+  }
+  table.items tbody tr:last-child td{ border-bottom:none; }
+  table.items tbody tr:nth-child(even){ background:#fbf9f4; }
+  table.items input{
+    border:1px solid transparent;
+    background:transparent;
+    width:100%;
+    padding:7px 8px;
+    border-radius:6px;
+    font-size:13.5px;
+    color:var(--text);
+  }
+  table.items input:hover{ border-color:var(--line-strong); }
+  table.items input:focus{
+    outline:none;
+    border-color:var(--orange);
+    background:#fff;
+    box-shadow:0 0 0 3px rgba(224,122,46,.14);
+  }
+  table.items input.num{ text-align:right; font-family:var(--font-mono); }
+  table.items td.total-cell{
+    font-family:var(--font-mono);
+    font-weight:600;
+    text-align:right;
+    color:var(--ink);
+    padding-right:14px;
+    white-space:nowrap;
+  }
+  .col-qtd{ width:70px; }
+  .col-valor{ width:120px; }
+  .col-total{ width:120px; }
+  .col-del{ width:36px; }
+
+  .row-del{
+    width:26px;height:26px;
+    border-radius:6px;
+    border:1px solid var(--line-strong);
+    background:#fff;
+    color:var(--text-faint);
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+    font-size:14px;
+    line-height:1;
+  }
+  .row-del:hover{ border-color:var(--danger); color:var(--danger); background:#fdf1ef; }
+
+  .empty-items{
+    padding:26px 12px;
+    text-align:center;
+    color:var(--text-faint);
+    font-size:13px;
+  }
+
+  .add-item-btn{
+    margin-top:14px;
+    display:inline-flex;
+    align-items:center;
+    gap:7px;
+    background:var(--ink);
+    color:#fff;
+    border:none;
+    padding:9px 16px;
+    border-radius:7px;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    transition:background .15s;
+  }
+  .add-item-btn:hover{ background:var(--ink-2); }
+  .add-item-btn svg{ width:14px;height:14px; }
+
+  /* ---------- Sidebar (totals) ---------- */
+  .sidebar{ position:sticky; top:20px; }
+  .totals-row{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:9px 0;
+    border-bottom:1px dashed var(--line-strong);
+    font-size:13.5px;
+  }
+  .totals-row .lbl{ color:var(--text-soft); }
+  .totals-row input{
+    width:110px;
+    text-align:right;
+    border:1px solid var(--line-strong);
+    border-radius:6px;
+    padding:6px 9px;
+    font-family:var(--font-mono);
+    font-size:13px;
+  }
+  .totals-row input:focus{
+    outline:none; border-color:var(--orange);
+    box-shadow:0 0 0 3px rgba(224,122,46,.14);
+  }
+  .totals-row.subtotal .val{ font-family:var(--font-mono); font-weight:600; }
+  .grand-total{
+    margin-top:10px;
+    padding:14px 14px;
+    background:var(--ink);
+    border-radius:9px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+  }
+  .grand-total .lbl{
+    color:#cfd9e6;
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:.05em;
+    font-weight:600;
+  }
+  .grand-total .val{
+    font-family:var(--font-mono);
+    font-weight:700;
+    font-size:20px;
+    color:#fff;
+  }
+
+  .validity-box{ margin-top:16px; }
+
+  .actions{
+    margin-top:18px;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+  }
+  .btn{
+    border:1px solid var(--line-strong);
+    background:#fff;
+    color:var(--text);
+    padding:10px 14px;
+    border-radius:8px;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    transition:all .15s;
+  }
+  .btn:hover{ border-color:var(--line-strong); background:var(--paper-2); }
+  .btn svg{ width:15px;height:15px; flex:none; }
+  .btn-primary{ background:var(--orange); border-color:var(--orange); color:#fff; }
+  .btn-primary:hover{ background:var(--orange-dark); border-color:var(--orange-dark); }
+  .btn-ink{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  .btn-ink:hover{ background:var(--ink-2); border-color:var(--ink-2); }
+  .btn-ghost{ background:transparent; }
+  .btn-danger-outline{ color:var(--danger); border-color:#e7c3ba; }
+  .btn-danger-outline:hover{ background:#fdf1ef; }
+
+  /* ---------- Status badge ---------- */
+  .status-select{ position:relative; }
+  .status-pill{
+    display:inline-flex; align-items:center; gap:6px;
+    font-size:11px; font-weight:600;
+    padding:3px 9px; border-radius:20px;
+  }
+  .status-rascunho{ background:#eee9dd; color:#6b6455; }
+  .status-enviado{ background:#e2eef7; color:#1b6ba1; }
+  .status-aprovado{ background:#e2f1e8; color:var(--success); }
+  .status-rejeitado{ background:#fbe7e3; color:var(--danger); }
+
+  /* ---------- History ---------- */
+  .history-list{ display:flex; flex-direction:column; gap:0; }
+  .history-empty{
+    padding:30px 10px;
+    text-align:center;
+    color:var(--text-faint);
+    font-size:13px;
+  }
+  .history-item{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    padding:12px 6px;
+    border-bottom:1px solid var(--line);
+    cursor:pointer;
+  }
+  .history-item:last-child{ border-bottom:none; }
+  .history-item:hover{ background:#fbf9f4; }
+  .hist-icon{
+    width:34px;height:34px;border-radius:8px;
+    background:var(--paper-2);
+    display:flex;align-items:center;justify-content:center;
+    flex:none;
+    color:var(--ink);
+  }
+  .hist-icon svg{ width:16px;height:16px; }
+  .hist-main{ flex:1; min-width:0; }
+
+  /* ---------- Cadastros ---------- */
+  .catalog-view{ display:grid; grid-template-columns:minmax(0,1.05fr) minmax(320px,.95fr); gap:20px; }
+  .catalog-view[hidden]{ display:none; }
+  #documentView[hidden]{ display:none; }
+  .catalog-card{ background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:22px; }
+  .catalog-card.full{ grid-column:1 / -1; }
+  .catalog-head{ display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:16px; }
+  .catalog-head h2{ margin:0; font:600 19px var(--font-display); color:var(--ink); }
+  .catalog-form{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .catalog-form .full{ grid-column:1 / -1; }
+  .catalog-form textarea{ min-height:74px; resize:vertical; }
+  .catalog-list{ display:flex; flex-direction:column; gap:8px; }
+  .catalog-item{ padding:12px; border:1px solid var(--line); border-radius:8px; display:flex; justify-content:space-between; gap:10px; align-items:center; }
+  .catalog-item.inactive{ opacity:.55; }
+  .catalog-item strong{ display:block; color:var(--ink); }
+  .catalog-item small{ color:var(--text-soft); display:block; margin-top:3px; }
+  .catalog-actions{ display:flex; gap:6px; flex:none; }
+  .mini-btn{ border:1px solid var(--line-strong); background:#fffdf9; color:var(--ink); border-radius:6px; padding:6px 8px; cursor:pointer; font-size:12px; }
+  .mini-btn.danger{ color:var(--danger); }
+  .catalog-search{ width:100%; border:1px solid var(--line-strong); background:#fffdf9; border-radius:7px; padding:10px; margin-bottom:12px; }
+  .catalog-pagination{ display:flex; align-items:center; justify-content:space-between; margin-top:14px; color:var(--text-soft); font-size:12px; }
+  .dash-grid{ display:grid; grid-template-columns:repeat(4,minmax(130px,1fr)); gap:12px; }
+  .dash-card{ background:linear-gradient(135deg,#fffdf9,#f2ede2); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .dash-card b{ display:block; color:var(--text-soft); font-size:11px; text-transform:uppercase; }
+  .dash-card strong{ display:block; color:var(--ink); font:700 24px var(--font-display); margin-top:7px; }
+  .dash-chart{ margin:16px 0; padding:16px; border:1px solid var(--line); border-radius:10px; background:#fffdf9; }
+  .dash-bars{ height:160px; display:flex; align-items:end; gap:8px; border-bottom:1px solid var(--line-strong); padding:0 4px; }
+  .dash-bar{ flex:1; min-width:12px; background:linear-gradient(#1b8f9e,#132743); border-radius:5px 5px 0 0; position:relative; }
+  .dash-bar span{ position:absolute; bottom:-20px; left:50%; transform:translateX(-50%); font-size:9px; color:var(--text-soft); white-space:nowrap; }
+  .dash-empty{ padding:34px 12px; text-align:center; color:var(--text-soft); border:1px dashed var(--line-strong); border-radius:10px; }
+  @media(max-width:760px){.dash-grid{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:760px){ .catalog-view{grid-template-columns:1fr;} .catalog-form{grid-template-columns:1fr;} }
+  .hist-title{ font-size:13.5px; font-weight:600; color:var(--text); }
+  .hist-sub{ font-size:12px; color:var(--text-soft); margin-top:2px; }
+  .hist-value{
+    font-family:var(--font-mono);
+    font-weight:600;
+    font-size:13.5px;
+    color:var(--ink);
+    white-space:nowrap;
+  }
+  .hist-del{
+    width:28px;height:28px;border-radius:6px;
+    border:1px solid transparent;
+    background:transparent;
+    color:var(--text-faint);
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+  }
+  .hist-del:hover{ color:var(--danger); border-color:#e7c3ba; background:#fdf1ef; }
+
+  .toast{
+    position:fixed;
+    bottom:24px; left:50%;
+    transform:translateX(-50%) translateY(20px);
+    background:var(--ink);
+    color:#fff;
+    padding:11px 20px;
+    border-radius:8px;
+    font-size:13px;
+    font-weight:500;
+    box-shadow:0 8px 24px rgba(19,39,67,.25);
+    opacity:0;
+    pointer-events:none;
+    transition:all .25s ease;
+    z-index:50;
+    display:flex; align-items:center; gap:8px;
+  }
+  .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+  .toast svg{ width:15px;height:15px; color:#8fd3a8; }
+
+  .hint{ font-size:11.5px; color:var(--text-faint); margin-top:6px; }
+
+  /* ---------- Print ---------- */
+  @media print{
+    @page{ size:A4 portrait; margin:8mm; }
+    body{ background:#fff; }
+    body::before{ display:none; }
+    .no-print{ display:none !important; }
+    .shell{ padding:0; max-width:100%; font-size:10px; }
+    .topbar{ margin-bottom:10px; padding-bottom:10px; gap:14px; }
+    .brand-mark{ width:34px; height:34px; }
+    .brand-name{ font-size:20px; margin-bottom:3px; }
+    .brand-sub{ font-size:8.5px; line-height:1.35; max-width:410px; }
+    .doc-meta{ min-width:245px; padding:9px 11px; }
+    .doc-meta-head{ margin-bottom:7px; }
+    .meta-grid{ gap:6px; }
+    label{ font-size:8px; margin-bottom:3px; }
+    .field input,.field select,.field textarea{ min-height:26px; padding:5px 7px; font-size:10px; }
+    .card{ box-shadow:none; border:1px solid #ccc; break-inside:avoid; padding:13px; margin-bottom:10px; }
+    .card-title{ font-size:14px; margin-bottom:9px; padding-bottom:7px; }
+    .grid2{ gap:8px; margin-bottom:8px; }
+    .layout{ grid-template-columns:minmax(0,1fr) 245px; gap:12px; }
+    .sidebar{ position:static; }
+    .items thead th{ padding:6px 7px; font-size:8px; }
+    .items-wrap{ overflow:visible; }
+    table.items{ min-width:0; table-layout:fixed; }
+    .col-qtd{ width:42px; }
+    .col-valor{ width:66px; }
+    .col-total{ width:70px; }
+    .col-del{ width:0; }
+    .items tbody td{ padding:5px 6px; }
+    .items input{ min-height:25px; padding:4px 5px; font-size:9px; }
+    .totals-row{ padding:6px 0; }
+    .grand-total{ padding:9px 10px; margin-top:8px; }
+    .validity-box{ margin-top:9px; padding-top:8px; }
+  }
+</style>
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/premium.css">
+<script defer src="https://unpkg.com/lucide@latest"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="auth-pending">
+
+<div class="shell">
+
+  <!-- Top identity bar -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <div class="regmark">
+          <svg class="inova-symbol" viewBox="0 0 100 100" role="img" aria-label="IP, Inova Publigráfica">
+            <text x="13" y="72" fill="#12b9e8" font-family="Poppins, Arial, sans-serif" font-size="66" font-weight="800" font-style="italic">I</text>
+            <text x="38" y="74" fill="#ffdf00" font-family="Poppins, Arial, sans-serif" font-size="66" font-weight="800" font-style="italic">P</text>
+            <text x="35" y="70" fill="#ed168c" font-family="Poppins, Arial, sans-serif" font-size="66" font-weight="800" font-style="italic">P</text>
+          </svg>
+        </div>
+      </div>
+      <div>
+        <div class="brand-name">Inova <span>Publigráfica</span></div>
+        <div class="brand-sub">
+          <span class="company-details"><strong>CNPJ 54.879.080/0001-26</strong><br>
+          Telefone: (71) 4113-4648 · WhatsApp: (71) 98197-6834<br>
+          Shopping Villas Boulevard · Loja 09 · Av. Praia de Itapoan, nº 1137,<br>
+          Vilas do Atlântico · Lauro de Freitas/BA · CEP 42707-650</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="doc-meta">
+      <div class="doc-meta-head">
+        <span class="doc-meta-title"><span class="regmark"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" stroke="#e07a2e" stroke-width="1.6"/><line x1="12" y1="1" x2="12" y2="23" stroke="#e07a2e" stroke-width="1.6"/><line x1="1" y1="12" x2="23" y2="12" stroke="#e07a2e" stroke-width="1.6"/></svg></span> Orçamento</span>
+        <span class="doc-meta-num" id="docNumDisplay">Nº 000006</span>
+      </div>
+      <div class="meta-grid">
+        <div class="field">
+          <label for="fTipo">Tipo</label>
+          <select id="fTipo">
+            <option value="Orçamento">Orçamento</option>
+            <option value="Pedido">Pedido</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fData">Data</label>
+          <input type="date" id="fData">
+        </div>
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="fStatus">Status</label>
+          <select id="fStatus">
+            <option value="Produção">Produção</option>
+            <option value="Parcialmente Entregue">Parcialmente Entregue</option>
+            <option value="Disponível para Retirada">Disponível para Retirada</option>
+            <option value="Entregue">Entregue</option>
+            <option value="Arte-Final">Arte-Final</option>
+          </select>
+        </div>
+        <input type="hidden" id="fLoja" value="Loja G1">
+        <div class="field" style="grid-column: 1 / -1;" data-pedido-field hidden>
+          <label for="fPrazoEntrega">Data de entrega</label>
+          <input type="date" id="fPrazoEntrega">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs no-print">
+    <div class="tab active" data-tab="orcamento">Orçamentos</div>
+    <div class="tab" data-tab="os">O.S.</div>
+    <div class="tab" data-tab="producao">Produção</div>
+    <div class="tab" data-tab="agenda">Agenda de produtos</div>
+    <div class="tab" data-tab="dashboard">Dashboard</div>
+    <div class="tab" data-tab="documentos-antigos">Documentos antigos</div>
+    <div class="tab" data-tab="clientes">Clientes</div>
+    <div class="tab" data-tab="produtos">Produtos e serviços</div>
+    <div class="tab" data-tab="categorias">Categorias</div>
+  </div>
+
+  <div id="documentView" class="layout">
+
+    <!-- Main column -->
+    <div class="main-col">
+
+      <!-- Client data -->
+      <div class="card">
+        <h2 class="card-title"><span class="num">01</span> Dados do cliente</h2>
+        <div class="grid2">
+          <div class="field">
+            <label for="cNome">Nome</label>
+            <input type="text" id="cNome" placeholder="Nome do cliente">
+          </div>
+          <div class="field">
+            <label for="cTelefone">Telefone</label>
+            <input type="text" id="cTelefone" placeholder="(71) 90000-0000">
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="cVendedor">Vendedor</label>
+            <input type="text" id="cVendedor" placeholder="Nome do vendedor">
+          </div>
+          <div class="field">
+            <label for="cDoc">CPF/CNPJ</label>
+            <input type="text" id="cDoc" placeholder="000.000.000-00">
+          </div>
+        </div>
+      </div>
+
+      <!-- Items -->
+      <div class="card">
+        <h2 class="card-title"><span class="num">02</span> Itens do orçamento</h2>
+        <div class="items-wrap">
+          <table class="items">
+            <thead>
+              <tr>
+                <th>Descrição</th>
+                <th class="num col-qtd">Qtd</th>
+                <th class="num col-valor">Valor unit.</th>
+                <th class="num col-total">Total</th>
+                <th class="col-item-status no-print">Entrega</th>
+                <th class="col-del no-print"></th>
+              </tr>
+            </thead>
+            <tbody id="itemsBody"></tbody>
+          </table>
+        </div>
+        <button class="add-item-btn no-print" id="addItemBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Adicionar item
+        </button>
+      </div>
+
+      <!-- History -->
+      <div class="card no-print">
+        <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
+        <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos somente neste navegador.</div>
+        <div class="history-list" id="historyList">
+          <div class="history-empty">Nenhum documento salvo ainda.</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <div class="card">
+        <h2 class="card-title" style="border-bottom:none; margin-bottom:10px; padding-bottom:0;">Resumo</h2>
+
+        <div class="totals-row subtotal">
+          <span class="lbl">Subtotal</span>
+          <span class="val" id="subtotalVal">R$ 0,00</span>
+        </div>
+        <div class="totals-row">
+          <span class="lbl">Desconto (R$)</span>
+          <input type="number" id="descReais" value="0" min="0" step="0.01">
+        </div>
+        <div class="totals-row" style="border-bottom:none;">
+          <span class="lbl">Desconto (%)</span>
+          <input type="number" id="descPerc" value="0" min="0" max="100" step="0.1">
+        </div>
+
+        <div class="grand-total">
+          <span class="lbl">Total geral</span>
+          <span class="val" id="totalVal">R$ 0,00</span>
+        </div>
+
+        <div class="payment-summary" id="paymentSummary" hidden>
+          <div class="field">
+            <label for="fValorPago">Valor já pago</label>
+            <input type="number" id="fValorPago" value="0" min="0" step="0.01" readonly>
+            <select id="fFormaPagamento" hidden>
+              <option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Outro</option>
+            </select>
+          </div>
+          <input type="hidden" id="fPagamentos" value="[]">
+          <div class="payment-entry">
+            <div class="field"><label for="fNovaFormaPagamento">Forma deste pagamento</label><select id="fNovaFormaPagamento"><option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Outro</option></select></div>
+            <div class="field"><label for="fNovoPagamento">Valor recebido agora</label><input type="number" id="fNovoPagamento" value="0" min="0" step="0.01"></div>
+            <button type="button" class="mini-btn" id="addPaymentBtn">Registrar pagamento</button>
+          </div>
+          <div id="paymentList" class="payment-list"></div>
+          <div class="totals-row remaining">
+            <span class="lbl">Valor restante</span>
+            <strong id="fValorRestante">R$ 0,00</strong>
+          </div>
+        </div>
+
+        <div class="validity-box">
+          <div class="field">
+            <label for="fValidade">Validade do orçamento</label>
+            <input type="text" id="fValidade" value="10 dias">
+          </div>
+        </div>
+
+        <div class="actions no-print">
+          <button class="btn btn-ghost" id="btnNovo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            Novo
+          </button>
+          <button class="btn btn-primary" id="btnSalvar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+            Salvar
+          </button>
+          <button class="btn btn-ink" id="btnDuplicar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
+            Duplicar como pedido
+          </button>
+          <button class="btn" id="btnPDF">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
+            Gerar PDF
+          </button>
+          <button class="btn" id="btnImprimir">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
+            Imprimir
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <section id="catalogView" class="catalog-view no-print" hidden></section>
+</div>
+
+<div id="loginOverlay" class="catalog-card" hidden>
+  <div class="login-panel">
+    <div class="login-brand" aria-hidden="true"><span class="login-mark">ID</span><span class="login-brand-copy"><b>INOVA DIGITAL</b><small>Comunicação Visual</small></span></div>
+    <div class="login-heading"><span>Sistema de gestão</span><h2 id="loginTitle">Entrar na Inova Digital</h2><p>Use seus dados de acesso para continuar.</p></div>
+    <form id="loginForm" class="catalog-form"><div class="field full"><label>Login</label><input name="login" autocomplete="username" required></div><div class="field full"><label>Senha</label><input name="senha" type="password" autocomplete="current-password" required></div><div class="field full"><button class="btn btn-primary">Entrar</button><button class="mini-btn" type="button" id="firstAdminButton" hidden>Criar primeiro administrador</button></div></form>
+    <div class="login-error" id="loginError" role="alert" aria-live="assertive" hidden></div>
+    <div class="login-footer">Acesso seguro para a equipe Inova Digital</div>
+  </div>
+</div>
+<div class="toast" id="toast">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>
+  <span id="toastMsg">Salvo</span>
+</div>
+
+<script>
+(function(){
+  const fmt = v => (isFinite(v)?v:0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+
+  const itemsBody = document.getElementById('itemsBody');
+  const els = {
+    tipo: document.getElementById('fTipo'),
+    data: document.getElementById('fData'),
+    status: document.getElementById('fStatus'),
+    loja: document.getElementById('fLoja'),
+    prazoEntrega: document.getElementById('fPrazoEntrega'),
+    docNum: document.getElementById('docNumDisplay'),
+    nome: document.getElementById('cNome'),
+    telefone: document.getElementById('cTelefone'),
+    vendedor: document.getElementById('cVendedor'),
+    doc: document.getElementById('cDoc'),
+    subtotal: document.getElementById('subtotalVal'),
+    descReais: document.getElementById('descReais'),
+    descPerc: document.getElementById('descPerc'),
+    total: document.getElementById('totalVal'),
+    validade: document.getElementById('fValidade'),
+    formaPagamento: document.getElementById('fFormaPagamento'),
+    valorPago: document.getElementById('fValorPago'),
+    valorRestante: document.getElementById('fValorRestante'),
+    historyList: document.getElementById('historyList'),
+  };
+
+  let items = [];
+  let itemSeq = 0;
+  let currentDocNumber = null;
+  let currentDocId = null;
+  let currentCreator = null;
+  let pendingNumberRequest = null;
+  let docsCache = [];
+
+  async function api(url, options = {}){
+    const response = await fetch(url, {
+      headers:{'Content-Type':'application/json'},
+      ...options
+    });
+    if(!response.ok){
+      let message = 'Falha ao acessar o banco de dados';
+      try{ message = (await response.json())?.error?.message || message; }catch{}
+      throw new Error(message);
+    }
+    return response.json();
+  }
+
+  async function ensureLogin(){
+    try{
+      const me=await api('/api/auth/me');
+      document.body.classList.remove('auth-pending');
+      document.querySelector('.brand-sub').insertAdjacentHTML('beforeend',`<br><b>${escapeHtml(me.nome)}</b> · <a href="#" id="logoutLink">Sair</a>`);
+      document.getElementById('logoutLink').onclick=async e=>{e.preventDefault();await api('/api/auth/logout',{method:'POST',body:'{}'});location.reload()};
+      return true;
+    }catch{
+      const overlay=document.getElementById('loginOverlay');
+      const form=document.getElementById('loginForm');
+      const feedback=document.getElementById('loginError');
+      const showLoginError=message=>{feedback.textContent=message;feedback.hidden=false};
+      const clearLoginError=()=>{feedback.hidden=true;feedback.textContent=''};
+      overlay.hidden=false;
+      form.addEventListener('input',clearLoginError);
+      try{
+        const setup=await api('/api/auth/configuracao-inicial');
+        const button=document.getElementById('firstAdminButton');
+        button.hidden=!setup.necessita_administrador;
+        button.onclick=()=>{
+          clearLoginError();
+          document.getElementById('loginTitle').textContent='Criar primeiro administrador';
+          form.innerHTML='<div class="field full"><label>Nome</label><input name="nome" required></div><div class="field full"><label>Login</label><input name="login" required></div><div class="field full"><label>Senha (mínimo 8 caracteres)</label><input name="senha" type="password" required minlength="8"></div><div class="field full"><button class="btn btn-primary">Criar administrador</button></div>';
+          form.onsubmit=async e=>{e.preventDefault();try{await api('/api/auth/primeiro-administrador',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});location.reload()}catch{showLoginError('Não foi possível criar o administrador. Revise os dados e tente novamente.')}};
+        };
+        form.onsubmit=async e=>{
+          e.preventDefault();
+          clearLoginError();
+          const submit=form.querySelector('button[type="submit"], .btn-primary');
+          const originalLabel=submit.textContent;
+          submit.disabled=true;submit.textContent='Entrando...';
+          try{await api('/api/auth/login',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});location.reload()}
+          catch{showLoginError('Login ou senha incorretos. Verifique os dados e tente novamente.')}
+          finally{submit.disabled=false;submit.textContent=originalLabel}
+        };
+      }catch{showLoginError('Não foi possível conectar ao sistema. Tente novamente em alguns instantes.')}
+      return false;
+    }
+  }
+
+  function todayISO(){ return new Date().toISOString().slice(0,10); }
+
+  function newItem(desc='', qtd=1, valor=0, entregaStatus='Pendente'){
+    itemSeq++;
+    return { id:'it'+itemSeq, desc, qtd, valor, entregaStatus };
+  }
+
+  function renderItems(){
+    document.getElementById('documentView').classList.toggle('is-pedido', els.tipo.value === 'Pedido');
+    if(items.length===0){
+      itemsBody.innerHTML = '<tr><td colspan="7"><div class="empty-items">Nenhum item adicionado. Clique em "Adicionar item" para começar.</div></td></tr>';
+      updateTotals();
+      return;
+    }
+    itemsBody.innerHTML = items.map(it => `
+      <tr data-id="${it.id}">
+        <td><input type="text" class="desc" list="productSuggestions" autocomplete="off" value="${escapeHtml(it.desc)}" placeholder="Ex: Banner lona 2x1m"></td>
+        <td class="col-qtd"><input type="number" class="num qtd" min="0" step="1" value="${it.qtd}"></td>
+        <td class="col-valor"><input type="number" class="num valor" min="0" step="0.01" value="${it.valor}"></td>
+        <td class="total-cell">${fmt(it.qtd*it.valor)}</td>
+        <td class="col-item-status no-print"><select class="item-delivery-status" aria-label="Situação de entrega de ${escapeHtml(it.desc || 'item')}"><option ${it.entregaStatus==='Pendente'?'selected':''}>Pendente</option><option ${it.entregaStatus==='Disponível para Retirada'?'selected':''}>Disponível para Retirada</option><option ${it.entregaStatus==='Entregue'?'selected':''}>Entregue</option></select></td>
+        <td class="col-del no-print"><button class="row-del" title="Remover item" data-id="${it.id}">&times;</button></td>
+      </tr>
+    `).join('');
+    updateTotals();
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+
+  function updateTotals(){
+    const subtotal = items.reduce((s,it)=> s + (Number(it.qtd)||0)*(Number(it.valor)||0), 0);
+    els.subtotal.textContent = fmt(subtotal);
+    const dR = Number(els.descReais.value)||0;
+    const dP = Number(els.descPerc.value)||0;
+    let total = subtotal - dR - (subtotal*dP/100);
+    if(total < 0) total = 0;
+    els.total.textContent = fmt(total);
+    const pago = Number(els.valorPago.value)||0;
+    els.valorRestante.textContent = fmt(Math.max(0,total-pago));
+  }
+
+  itemsBody.addEventListener('input', (e)=>{
+    const row = e.target.closest('tr');
+    if(!row) return;
+    const id = row.dataset.id;
+    const it = items.find(x=>x.id===id);
+    if(!it) return;
+    if(e.target.classList.contains('desc')) it.desc = e.target.value;
+    if(e.target.classList.contains('qtd')) it.qtd = Number(e.target.value)||0;
+    if(e.target.classList.contains('valor')) it.valor = Number(e.target.value)||0;
+    const cell = row.querySelector('.total-cell');
+    if(cell) cell.textContent = fmt((Number(it.qtd)||0)*(Number(it.valor)||0));
+    updateTotals();
+  });
+
+  itemsBody.addEventListener('change', (e)=>{
+    if(!e.target.classList.contains('item-delivery-status')) return;
+    const item = items.find(entry=>entry.id===e.target.closest('tr')?.dataset.id);
+    if(item) item.entregaStatus = e.target.value;
+  });
+
+  itemsBody.addEventListener('click', (e)=>{
+    const btn = e.target.closest('.row-del');
+    if(!btn) return;
+    items = items.filter(x=>x.id!==btn.dataset.id);
+    renderItems();
+  });
+
+  document.getElementById('addItemBtn').addEventListener('click', ()=>{
+    items.push(newItem());
+    renderItems();
+    const lastInput = itemsBody.querySelector('tr:last-child .desc');
+    if(lastInput) lastInput.focus();
+  });
+
+  els.descReais.addEventListener('input', updateTotals);
+  els.descPerc.addEventListener('input', updateTotals);
+  els.valorPago.addEventListener('input', updateTotals);
+
+  els.tipo.addEventListener('change', ()=>{
+    const titleText = Array.from(document.querySelector('.doc-meta-title').childNodes).find(node=>node.nodeType===Node.TEXT_NODE);
+    if(titleText) titleText.textContent = ' ' + els.tipo.value.toUpperCase();
+    if(!currentDocId){ currentDocNumber=null; els.docNum.textContent='Nº a definir'; }
+    renderItems();
+  });
+
+  function documentSequenceType(){
+    return els.tipo.value === 'Pedido' ? 'pedido' : 'orcamento';
+  }
+
+  async function requestNewDocumentNumber(){
+    const sequenceType = documentSequenceType();
+    currentDocNumber = null;
+    els.docNum.textContent = 'Nº ...';
+    const request = api('/api/sequencias/' + sequenceType + '/proximo', {
+      method:'POST', body:JSON.stringify({})
+    });
+    pendingNumberRequest = request;
+    try{
+      const allocation = await request;
+      if(pendingNumberRequest !== request) return null;
+      currentDocNumber = allocation.numero;
+      els.docNum.textContent = 'Nº ' + allocation.numero;
+      return allocation.numero;
+    }catch{
+      if(pendingNumberRequest === request) showToast('Não foi possível obter um novo número');
+      return null;
+    }finally{
+      if(pendingNumberRequest === request) pendingNumberRequest = null;
+    }
+  }
+
+  function resetForm(keepNumber){
+    items = [];
+    itemSeq = 0;
+    els.nome.value = '';
+    els.telefone.value = '';
+    els.vendedor.value = '';
+    els.doc.value = '';
+    els.descReais.value = 0;
+    els.descPerc.value = 0;
+    els.formaPagamento.value = 'PIX';
+    els.valorPago.value = 0;
+    document.getElementById('fPagamentos').value = '[]';
+    els.validade.value = '10 dias';
+    els.status.value = 'Produção';
+    els.loja.value = 'Loja G1';
+    els.prazoEntrega.value = '';
+    els.tipo.value = 'Orçamento';
+    els.data.value = todayISO();
+    currentDocId = null;
+    currentCreator = null;
+    document.getElementById('documentView').dataset.editing = 'false';
+    renderItems();
+    if(!keepNumber){
+      currentDocNumber = null;
+      els.docNum.textContent = 'Nº a definir';
+    }
+  }
+
+  function collectDoc(){
+    const subtotal = items.reduce((s,it)=> s + (Number(it.qtd)||0)*(Number(it.valor)||0), 0);
+    const dR = Number(els.descReais.value)||0;
+    const dP = Number(els.descPerc.value)||0;
+    let total = subtotal - dR - (subtotal*dP/100);
+    if(total<0) total = 0;
+    let status = els.status.value;
+    const deliveredItems = items.filter(item => item.entregaStatus === 'Entregue').length;
+    if(els.tipo.value === 'Pedido' && deliveredItems > 0 && deliveredItems < items.length){
+      status = 'Parcialmente Entregue';
+      els.status.value = status;
+    }
+    return {
+      id: currentDocId || 'doc-' + documentSequenceType() + '-' + String(currentDocNumber).padStart(6,'0'),
+      number: currentDocNumber,
+      tipo: els.tipo.value,
+      data: els.data.value,
+      status,
+      loja: els.loja.value,
+      prazoEntrega: els.prazoEntrega.value,
+      criadoPor: currentCreator || window.publigrafCurrentUser || null,
+      cliente:{ nome:els.nome.value, telefone:els.telefone.value, vendedor:els.vendedor.value, doc:els.doc.value },
+      items: items.map(({id,...rest})=>rest),
+      descReais: dR,
+      descPerc: dP,
+      subtotal, total,
+      validade: els.validade.value,
+      formaPagamento: els.formaPagamento.value,
+      valorPago: Number(els.valorPago.value)||0,
+      valorRestante: Math.max(0,total-(Number(els.valorPago.value)||0)),
+      pagamentos: JSON.parse(document.getElementById('fPagamentos').value || '[]'),
+      savedAt: new Date().toISOString(),
+    };
+  }
+
+  function loadDoc(doc){
+    currentDocId = doc.id;
+    currentCreator = doc.criadoPor || null;
+    document.getElementById('documentView').dataset.editing = 'true';
+    currentDocNumber = doc.number;
+    els.docNum.textContent = 'Nº ' + String(doc.number).padStart(6,'0');
+    els.tipo.value = doc.tipo || 'Orçamento';
+    els.data.value = doc.data || todayISO();
+    els.status.value = doc.status || 'Produção';
+    els.loja.value = doc.loja || 'Loja G1';
+    els.prazoEntrega.value = doc.prazoEntrega || '';
+    els.nome.value = doc.cliente?.nome || '';
+    els.telefone.value = doc.cliente?.telefone || '';
+    els.vendedor.value = doc.cliente?.vendedor || '';
+    els.doc.value = doc.cliente?.doc || '';
+    els.descReais.value = doc.descReais || 0;
+    els.descPerc.value = doc.descPerc || 0;
+    els.formaPagamento.value = doc.formaPagamento || 'PIX';
+    els.valorPago.value = doc.valorPago || 0;
+    document.getElementById('fPagamentos').value = JSON.stringify(doc.pagamentos || ((Number(doc.valorPago)||0)>0 ? [{valor:Number(doc.valorPago),forma:doc.formaPagamento||'PIX'}] : []));
+    els.validade.value = doc.validade || '10 dias';
+    items = (doc.items||[]).map(it => newItem(it.desc, it.qtd, it.valor, it.entregaStatus || 'Pendente'));
+    renderItems();
+  }
+  // Mantido público apenas para a tela resumida abrir a edição completa
+  // quando isso for realmente necessário. Os campos e as regras atuais
+  // continuam sendo os mesmos do formulário original.
+  window.openDocumentEditor = loadDoc;
+
+  function showToast(msg){
+    const t = document.getElementById('toast');
+    document.getElementById('toastMsg').textContent = msg;
+    t.classList.add('show');
+    clearTimeout(showToast._h);
+    showToast._h = setTimeout(()=> t.classList.remove('show'), 2400);
+  }
+
+  async function refreshHistory(){
+    try{
+        // Sempre consulta a fonte compartilhada. O parâmetro evita que um
+        // navegador em outra loja reutilize uma resposta antiga em cache.
+        docsCache = await api('/api/documentos?_='+Date.now());
+        docsCache.sort((a,b)=> (b.number||0)-(a.number||0));
+        const historyType = window.publigrafDocumentType || els.tipo.value;
+        const visibleDocs = docsCache.filter(doc=>doc.tipo===historyType);
+        if(visibleDocs.length===0){
+        els.historyList.innerHTML = '<div class="history-empty">Nenhum documento salvo ainda.</div>';
+        return;
+      }
+        els.historyList.innerHTML = visibleDocs.map(d => `
+          <div class="history-item" data-num="${d.number}">
+            <div class="hist-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
+            </div>
+            <div class="hist-main">
+              <div class="hist-title">${d.tipo} Nº ${String(d.number).padStart(6,'0')} ${d.cliente?.nome ? '· '+escapeHtml(d.cliente.nome) : ''}</div>
+              <div class="hist-sub">
+                <span class="status-pill status-${(d.status||'rascunho').toLowerCase()}">${d.status||'Rascunho'}</span>
+                &nbsp;·&nbsp; ${d.data ? formatDateBR(d.data) : ''}
+              </div>
+            </div>
+            <div class="hist-value">${fmt(d.total||0)}</div>
+            <button class="hist-del no-print" title="Excluir" data-num="${d.number}" data-id="${d.id}">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg>
+            </button>
+          </div>
+        `).join('');
+    }catch{
+      els.historyList.innerHTML = '<div class="history-empty">Não foi possível carregar o banco de dados.</div>';
+    }
+  }
+  // Outros componentes (sidebar, dashboard e produção) usam este mesmo
+  // histórico para manter a tela atual sincronizada após salvar ou excluir.
+  window.refreshDocumentHistory = refreshHistory;
+
+  function formatDateBR(iso){
+    const [y,m,d] = iso.split('-');
+    if(!y) return iso;
+    return `${d}/${m}/${y}`;
+  }
+
+  els.historyList.addEventListener('click', async (e)=>{
+    const del = e.target.closest('.hist-del');
+    if(del){
+      e.stopPropagation();
+      const doc = docsCache.find(d=>String(d.number)===String(del.dataset.num));
+      if(!doc) return;
+      try{
+        await api('/api/documentos/'+encodeURIComponent(doc.id), {method:'DELETE'});
+        await refreshHistory();
+        showToast('Documento excluído');
+      }catch{ showToast('Não foi possível excluir'); }
+      return;
+    }
+    const item = e.target.closest('.history-item');
+    if(item){
+      const doc = docsCache.find(d=>String(d.number)===String(item.dataset.num));
+      if(doc) loadDoc(doc);
+    }
+  });
+
+  document.getElementById('btnNovo').addEventListener('click', ()=>{
+    resetForm(false);
+    showToast('Novo documento iniciado');
+  });
+
+  document.getElementById('btnSalvar').addEventListener('click', async ()=>{
+    if(pendingNumberRequest) await pendingNumberRequest;
+    if(!currentDocNumber) await requestNewDocumentNumber();
+    if(currentDocNumber) await doSave();
+  });
+
+  async function doSave(){
+    if(els.tipo.value === 'Pedido' && !els.prazoEntrega.value){
+      showToast('Informe a data de entrega do pedido');
+      els.prazoEntrega.focus();
+      return;
+    }
+    const doc = collectDoc();
+    try{
+      await api('/api/documentos', {method:'POST', body:JSON.stringify(doc)});
+      showToast(doc.tipo === 'Pedido' ? 'Pedido salvo' : 'Orçamento salvo');
+      await refreshHistory();
+      document.dispatchEvent(new Event('publigraf:documents-changed'));
+    }catch(error){ showToast(error.message || 'Não foi possível salvar no banco'); }
+  }
+
+  document.getElementById('btnDuplicar').addEventListener('click', async ()=>{
+    currentDocId = null;
+    els.tipo.value = 'Pedido';
+    els.status.value = 'Rascunho';
+    els.data.value = todayISO();
+    const number = await requestNewDocumentNumber();
+    if(number){
+      await doSave();
+      showToast('Duplicado como pedido Nº ' + number);
+    }
+  });
+
+  async function printDocument(){
+    if(!currentDocNumber) await requestNewDocumentNumber();
+    if(currentDocNumber) window.print();
+  }
+  document.getElementById('btnPDF').addEventListener('click', printDocument);
+  document.getElementById('btnImprimir').addEventListener('click', printDocument);
+
+  const documentView = document.getElementById('documentView');
+  const catalogView = document.getElementById('catalogView');
+  let catalogState = { resource:null, page:1, search:'', editing:null, categories:[] };
+
+  const catalogNames = { clientes:'Clientes', produtos:'Produtos e serviços', categorias:'Categorias' };
+  const unitLabels = { unidade:'Unidade', metro:'Metro', metro_quadrado:'Metro quadrado', centimetro:'Centímetro', pacote:'Pacote', servico:'Serviço' };
+
+  function catalogField(name, label, type='text', full=false, extra=''){
+    const cls = full ? 'field full' : 'field';
+    if(type === 'textarea') return `<div class="${cls}"><label>${label}</label><textarea name="${name}" ${extra}></textarea></div>`;
+    return `<div class="${cls}"><label>${label}</label><input name="${name}" type="${type}" ${extra}></div>`;
+  }
+
+  function catalogForm(resource){
+    if(resource === 'clientes') return `
+      ${catalogField('nome','Nome ou razão social')}${catalogField('nome_fantasia','Nome fantasia')}
+      <div class="field"><label>Tipo</label><select name="tipo"><option value="fisica">Pessoa física</option><option value="juridica">Pessoa jurídica</option></select></div>
+      ${catalogField('documento','CPF ou CNPJ')}${catalogField('telefone','Telefone')}${catalogField('whatsapp','WhatsApp')}
+      ${catalogField('email','E-mail','email')}${catalogField('endereco','Endereço', 'text', true)}
+      ${catalogField('bairro','Bairro')}${catalogField('cidade','Cidade')}${catalogField('estado','Estado', 'text', false, 'maxlength="2"')}${catalogField('cep','CEP')}
+      ${catalogField('observacoes','Observações','textarea',true)}`;
+    if(resource === 'categorias') return `${catalogField('nome','Nome')}${catalogField('descricao','Descrição','textarea',true)}`;
+    const options = catalogState.categories.filter(c=>c.ativo).map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('');
+    const categoryField = options
+      ? `<div class="field full"><label>Categoria</label><select name="categoria_id">${options}</select></div>`
+      : `<div class="field full"><label>Categoria</label><div class="hint">Nenhuma categoria ativa cadastrada. Cadastre uma categoria antes de criar um produto ou serviço.</div><button class="mini-btn" id="goToCategories" type="button">Cadastrar categoria</button></div>`;
+    return `
+      ${categoryField}
+      ${catalogField('nome','Nome')}${catalogField('descricao','Descrição','textarea',true)}
+      <div class="field"><label>Unidade de venda</label><select name="unidade_venda">${Object.entries(unitLabels).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></div>
+      ${catalogField('preco_padrao','Preço padrão','number',false,'min="0" step="0.01" value="0"')}
+        <div class="field full catalog-switches">
+          <label class="catalog-switch"><input name="permite_medida" type="checkbox"><span class="catalog-switch-control" aria-hidden="true"></span><span>Permite informar medidas</span></label>
+        </div>`;
+  }
+
+  async function showCatalog(resource, record=null){
+    catalogState.resource = resource;
+    catalogState.editing = record;
+    catalogView.dataset.resource = resource;
+    catalogView.dataset.editing = record ? 'true' : 'false';
+    if(resource === 'produtos') catalogState.categories = (await api('/api/categorias?por_pagina=100')).dados;
+    catalogView.innerHTML = `
+      <div class="catalog-card">
+        <div class="catalog-head"><h2>${record ? 'Editar' : 'Cadastrar'} ${catalogNames[resource].replace('Produtos e serviços','produto ou serviço').replace('Clientes','cliente').replace('Categorias','categoria')}</h2><button class="mini-btn" id="catalogCancel">Limpar</button></div>
+          <form class="catalog-form" id="catalogForm">${catalogForm(resource)}
+            <div class="field full ${['produtos', 'categorias'].includes(resource) ? 'catalog-switches' : ''}"><label class="${['produtos', 'categorias'].includes(resource) ? 'catalog-switch' : ''}"><input name="ativo" type="checkbox" checked>${['produtos', 'categorias'].includes(resource) ? '<span class="catalog-switch-control" aria-hidden="true"></span><span>Cadastro ativo</span>' : ' Cadastro ativo'}</label></div>
+          <div class="field full"><button class="btn btn-primary" type="submit">${record ? 'Salvar alterações' : 'Cadastrar'}</button></div>
+        </form>
+      </div>
+      <div class="catalog-card">
+        <div class="catalog-head"><h2>${catalogNames[resource]}</h2></div>
+        <input class="catalog-search" id="catalogSearch" placeholder="Buscar por nome, telefone, CPF/CNPJ ou descrição" value="${escapeHtml(catalogState.search)}">
+        <div id="catalogList" class="catalog-list"></div>
+        <div class="catalog-pagination"><button class="mini-btn" id="catalogPrevious">Anterior</button><span id="catalogPage"></span><button class="mini-btn" id="catalogNext">Próxima</button></div>
+      </div>`;
+    const form = document.getElementById('catalogForm');
+    const goToCategories = document.getElementById('goToCategories');
+    if(goToCategories) goToCategories.onclick = ()=>document.querySelector('[data-tab="categorias"]').click();
+    if(record) Object.entries(record).forEach(([key,value])=>{
+      const input = form.elements.namedItem(key);
+      if(!input) return;
+      if(input.type === 'checkbox') input.checked = Boolean(value); else input.value = value ?? '';
+    });
+    document.getElementById('catalogCancel').onclick = ()=>showCatalog(resource);
+    form.onsubmit = async event=>{
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form));
+      data.ativo = form.elements.ativo.checked;
+      data.permite_medida = form.elements.permite_medida ? form.elements.permite_medida.checked : false;
+      try{
+        const url = record ? `/api/${resource}/${encodeURIComponent(record.id)}` : `/api/${resource}`;
+        await api(url, {method:record ? 'PUT' : 'POST', body:JSON.stringify(data)});
+        showToast('Cadastro salvo com sucesso');
+        catalogState.page=1; await showCatalog(resource);
+      }catch{ showToast('Não foi possível salvar. Revise os dados informados.'); }
+    };
+    document.getElementById('catalogSearch').onchange = async event=>{ catalogState.search=event.target.value; catalogState.page=1; await loadCatalog(); };
+    document.getElementById('catalogPrevious').onclick = async ()=>{ if(catalogState.page>1){ catalogState.page--; await loadCatalog(); } };
+    document.getElementById('catalogNext').onclick = async ()=>{ catalogState.page++; await loadCatalog(); };
+    await loadCatalog();
+  }
+
+  async function loadCatalog(){
+    const resource = catalogState.resource;
+    const data = await api(`/api/${resource}?busca=${encodeURIComponent(catalogState.search)}&pagina=${catalogState.page}&por_pagina=10`);
+    if(catalogState.page > data.total_paginas){ catalogState.page=data.total_paginas; return loadCatalog(); }
+    const list = document.getElementById('catalogList');
+    list.innerHTML = data.dados.length ? data.dados.map(item=>{
+      const subtitle = resource==='clientes' ? [item.documento,item.telefone,item.cidade].filter(Boolean).join(' · ') : resource==='produtos' ? `${item.categoria_nome} · ${unitLabels[item.unidade_venda]} · ${fmt(item.preco_padrao)}` : (item.descricao || 'Sem descrição');
+      const deleteButton = ['produtos','categorias'].includes(resource) ? '<button class="mini-btn danger" data-action="delete">Excluir</button>' : '';
+      return `<div class="catalog-item ${item.ativo ? '' : 'inactive'}" data-id="${item.id}"><div><strong>${escapeHtml(item.nome)}</strong><small>${escapeHtml(subtitle)}${item.ativo ? '' : ' · Inativo'}</small></div><div class="catalog-actions"><button class="mini-btn" data-action="edit">Editar</button>${item.ativo ? '<button class="mini-btn danger" data-action="inactive">Inativar</button>' : ''}${deleteButton}</div></div>`;
+    }).join('') : '<div class="history-empty">Nenhum cadastro encontrado.</div>';
+    document.getElementById('catalogPage').textContent=`Página ${data.pagina} de ${data.total_paginas}`;
+    document.getElementById('catalogPrevious').disabled=data.pagina<=1;
+    document.getElementById('catalogNext').disabled=data.pagina>=data.total_paginas;
+    list.onclick = async event=>{
+      const button=event.target.closest('button'); const row=event.target.closest('.catalog-item');
+      if(!button || !row) return;
+      const item=await api(`/api/${resource}/${encodeURIComponent(row.dataset.id)}`);
+      if(button.dataset.action==='edit') return showCatalog(resource,item);
+      if(button.dataset.action==='inactive' && confirm(`Inativar ${item.nome}?`)){
+        item.ativo=false;
+        await api(`/api/${resource}/${encodeURIComponent(item.id)}`, {method:'PUT',body:JSON.stringify(item)});
+        showToast('Cadastro inativado'); await loadCatalog();
+      }
+      if(button.dataset.action==='delete' && confirm(`Excluir permanentemente ${item.nome}? Esta ação não poderá ser desfeita.`)){
+        const result = await api(`/api/${resource}/${encodeURIComponent(item.id)}`, {method:'DELETE'});
+        showToast(result.acao === 'excluido' ? 'Cadastro excluído permanentemente' : 'Cadastro possui histórico e foi apenas inativado');
+        await loadCatalog();
+      }
+    };
+  }
+
+  async function showOrders(){
+    const [clientResponse,productResponse]=await Promise.all([api('/api/clientes?por_pagina=100'),api('/api/produtos?por_pagina=100')]);
+    const clients=clientResponse.dados.filter(c=>c.ativo), products=productResponse.dados.filter(p=>p.ativo);
+    catalogView.innerHTML=`<div class="catalog-card"><div class="catalog-head"><h2>Novo pedido vendido</h2><button class="mini-btn" id="quickClient">Cadastro rápido de cliente</button></div>
+      <form class="catalog-form" id="orderForm"><input type="hidden" name="loja_id" value="loja-g1"><div class="field"><label>Cliente</label><select name="cliente_id"><option value="">Consumidor final</option>${clients.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}</select></div>${catalogField('vendedor_id','Vendedor')}${catalogField('prazo_entrega','Prazo de entrega')}
+      <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('forma_pagamento','Forma de pagamento')}${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
+      <div class="field full"><label>Itens</label><div id="orderItems"></div><button class="mini-btn" type="button" id="addOrderItem">Adicionar item</button></div>
+      ${catalogField('desconto_valor','Desconto (R$)','number',false,'min="0" step="0.01" value="0"')}${catalogField('desconto_percentual','Desconto (%)','number',false,'min="0" max="100" step="0.01" value="0"')}${catalogField('valor_pago','Valor pago','number',false,'min="0" step="0.01" value="0"')}${catalogField('observacoes','Observações','textarea',true)}
+      <div class="field full"><strong id="orderTotals">Subtotal: R$ 0,00 · Total: R$ 0,00 · Saldo: R$ 0,00</strong></div><div class="field full"><button class="btn btn-primary">Salvar pedido</button></div></form></div>
+      <div class="catalog-card"><div class="catalog-head"><h2>Pedidos</h2><input class="catalog-search" id="orderSearch" placeholder="Número, cliente, telefone, vendedor ou status"></div><div id="orderList" class="catalog-list"></div></div>`;
+    const form=document.getElementById('orderForm'), body=document.getElementById('orderItems');
+    function addItem(item={}){ const row=document.createElement('div'); row.className='catalog-form'; row.innerHTML=`<div class="field full"><label>Produto cadastrado (opcional)</label><select name="produto_id"><option value="">Item personalizado</option>${products.map(p=>`<option value="${p.id}">${escapeHtml(p.nome)}</option>`).join('')}</select></div>${catalogField('descricao','Descrição')}${catalogField('quantidade','Qtd','number',false,'min="0.01" step="0.01" value="1"')}<div class="field"><label>Unidade</label><select name="unidade"><option value="unidade">Unidade</option><option value="metro_quadrado">Metro quadrado</option><option value="metro">Metro</option><option value="servico">Serviço</option></select></div>${catalogField('valor_unitario','Valor unit.','number',false,'min="0" step="0.01" value="0"')}${catalogField('largura','Largura','number',false,'min="0" step="0.01"')}${catalogField('altura','Altura','number',false,'min="0" step="0.01"')}<div class="field full"><button type="button" class="mini-btn danger">Remover item</button></div>`; body.append(row); Object.entries(item).forEach(([k,v])=>{const e=row.querySelector(`[name="${k}"]`);if(e)e.value=v}); row.querySelector('[name=produto_id]').onchange=e=>{const p=products.find(x=>x.id===e.target.value);if(p){row.querySelector('[name=descricao]').value=p.nome;row.querySelector('[name=unidade]').value=p.unidade_venda;row.querySelector('[name=valor_unitario]').value=p.preco_padrao;calc()}}; row.querySelector('button').onclick=()=>{row.remove(); calc()}; row.oninput=calc; }
+    function calc(){let sub=0; [...body.children].forEach(r=>sub+=(Number(r.querySelector('[name=quantidade]').value)||0)*(Number(r.querySelector('[name=valor_unitario]').value)||0)); const total=Math.max(0,sub-(Number(form.desconto_valor.value)||0)-sub*(Number(form.desconto_percentual.value)||0)/100); document.getElementById('orderTotals').textContent=`Subtotal: ${fmt(sub)} · Total: ${fmt(total)} · Saldo: ${fmt(total-(Number(form.valor_pago.value)||0))}`}
+    addItem(); document.getElementById('addOrderItem').onclick=()=>addItem(); form.oninput=calc;
+    document.getElementById('quickClient').onclick=()=>document.querySelector('[data-tab="clientes"]').click();
+    form.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));d.data_pedido=todayISO();d.itens=[...body.children].map(r=>Object.fromEntries([...r.querySelectorAll('input,select')].map(x=>[x.name,x.value]))); try{const saved=await api('/api/pedidos',{method:'POST',body:JSON.stringify(d)});showToast(`Pedido Nº ${saved.numero} salvo`); await loadOrders();}catch{showToast('Não foi possível salvar o pedido.')} };
+    async function loadOrders(){const data=await api('/api/pedidos?busca='+encodeURIComponent(document.getElementById('orderSearch').value)+'&por_pagina=20');document.getElementById('orderList').innerHTML=data.dados.length?data.dados.map(o=>`<div class="catalog-item"><div><strong>Pedido Nº ${o.numero} · ${escapeHtml(o.status)}</strong><small>${escapeHtml(o.cliente_nome||'Consumidor final')} · ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</small></div><div class="catalog-actions"><button class="mini-btn" data-print="${o.id}">Imprimir</button><button class="mini-btn" data-copy="${o.id}">Duplicar</button></div></div>`).join(''):'<div class="history-empty">Nenhum pedido vendido.</div>';document.getElementById('orderList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.print||b.dataset.copy;if(b.dataset.copy){await api(`/api/pedidos/${id}/duplicar`,{method:'POST',body:'{}'});return loadOrders()}const o=await api(`/api/pedidos/${id}`);const w=window.open('','_blank');w.document.write(`<h1>Pedido Nº ${o.numero}</h1><p>${o.cliente_nome||''}</p><p>Status: ${o.status}</p><table border="1"><tr><th>Descrição</th><th>Qtd</th><th>Total</th></tr>${o.itens.map(i=>`<tr><td>${escapeHtml(i.descricao)}</td><td>${i.quantidade}</td><td>${fmt(i.valor_total)}</td></tr>`).join('')}</table><h2>Total ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</h2>`);w.print()};};
+    document.getElementById('orderSearch').onchange=loadOrders; await loadOrders();
+  }
+
+  async function showLegacyDocuments(){const docs=await api('/api/documentos-antigos');catalogView.innerHTML=`<div class="catalog-card"><div class="catalog-head"><h2>Documentos antigos</h2></div><div class="catalog-list">${docs.length?docs.map(d=>`<div class="catalog-item"><div><strong>${escapeHtml(d.tipo||d.tipoDocumento||'Documento')} Nº ${d.number||d.numero||''}</strong><small>${escapeHtml(d.cliente?.nome||d.clienteNome||'')}</small></div></div>`).join(''):'<div class="history-empty">Nenhum documento antigo.</div>'}</div></div>`;}
+
+  async function showProduction(){
+    const statuses=['Aprovado','Produção','Aguardando acabamento','Pronto','Entregue'];
+    catalogView.innerHTML=`<div class="catalog-card full"><div class="catalog-head"><h2>Painel de produção</h2><select id="productionStatus"><option value="">Todos os status</option>${statuses.map(x=>`<option>${x}</option>`).join('')}</select></div><div id="productionList" class="catalog-list"></div></div>`;
+    async function load(){const status=document.getElementById('productionStatus').value;const data=await api('/api/pedidos?status='+encodeURIComponent(status)+'&por_pagina=20');const today=todayISO(), orders=data.dados.filter(o=>statuses.includes(o.status));document.getElementById('productionList').innerHTML=orders.length?orders.map(o=>{const alert=o.prazo_entrega&&o.prazo_entrega<=today?(o.prazo_entrega===today?' · ENTREGA HOJE':' · ATRASADO'):'';return `<div class="catalog-item"><div><strong>Pedido Nº ${o.numero} · ${escapeHtml(o.status)}${alert}</strong><small>${escapeHtml(o.cliente_nome||'Sem cliente')} · Prazo: ${escapeHtml(o.prazo_entrega||'não informado')}</small></div><div class="catalog-actions"><button class="mini-btn" data-id="${o.id}" data-history>Histórico</button>${o.status!=='Entregue'?'<button class="mini-btn" data-id="'+o.id+'" data-next>Avançar status</button>':''}</div></div>`}).join(''):'<div class="history-empty">Nenhum pedido para produção.</div>';}
+    document.getElementById('productionStatus').onchange=load;document.getElementById('productionList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const order=await api('/api/pedidos/'+b.dataset.id);if(b.dataset.history){alert(order.historico.map(h=>`${h.criado_em}: ${h.acao}${h.observacao?' - '+h.observacao:''}`).join('\n')||'Sem histórico.');return;}const i=statuses.indexOf(order.status);const next=statuses[Math.min(i+1,statuses.length-1)];await api(`/api/pedidos/${order.id}/status`,{method:'POST',body:JSON.stringify({status:next})});load()};await load();
+  }
+    async function showDashboard(){catalogView.innerHTML=`<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div><div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;async function load(days){const content=document.getElementById('dashContent');content.className='dash-empty';content.textContent='Carregando dados reais...';try{let qs='',inicio='',fim='';if(days){const end=new Date(),start=new Date();start.setDate(end.getDate()-days+1);inicio=start.toISOString().slice(0,10);fim=end.toISOString().slice(0,10);qs=`?inicio=${inicio}&fim=${fim}`}else{inicio=document.getElementById('dashStart').value;fim=document.getElementById('dashEnd').value;qs=`?inicio=${inicio}&fim=${fim}`}window.publigrafDashboardPeriod={inicio,fim};const root=await api('/api/dashboard'+qs);const cards=[['Pedidos abertos',root.pedidos_abertos],['Produção',root.em_producao],['Prontos',root.prontos],['Atrasados',root.atrasados],['Vendas',root.vendas_mes],['Recebido',root.recebido_mes],['Saldo',root.saldo_a_receber]].filter(x=>x[1]!==undefined), sales=root.vendas_por_dia||[],dailyGoal=1000,dailySales=Number((sales.find(x=>x.data===todayISO())||{}).total)||0,max=Math.max(dailyGoal,...sales.map(x=>Number(x.total)||0));content.className='';content.innerHTML=`<div class="dash-grid">${cards.map(x=>`<div class="dash-card"><b>${x[0]}</b><strong>${['Vendas','Recebido','Saldo'].includes(x[0])?fmt(x[1]):x[1]}</strong></div>`).join('')}</div><div class="dash-chart"><div class="dash-chart-head"><h2>Vendas por dia</h2><span class="daily-goal-value">${fmt(dailySales)} de ${fmt(dailyGoal)}</span></div><div class="daily-goal"><div><strong>Meta diária</strong><span>Progresso das vendas de hoje</span></div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de vendas" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${sales.length?`<div class="dash-bars">${sales.map(x=>`<div class="dash-bar" style="height:${Math.max(4,(Number(x.total)||0)/max*100)}%" title="${x.data}: ${fmt(x.total)}"><span>${x.data.slice(8)}</span></div>`).join('')}</div>`:'<div class="dash-empty">Ainda não há vendas no período selecionado.</div>'}</div><div class="catalog-view"><div class="catalog-card"><h2>Pedidos por status</h2><div class="catalog-list">${(root.por_status||[]).map(x=>`<div class="catalog-item"><strong>${escapeHtml(x.status)}</strong><span>${x.total}</span></div>`).join('')||'<div class="dash-empty">Sem pedidos no período.</div>'}</div></div><div class="catalog-card"><h2>Produtos mais vendidos</h2><div class="catalog-list">${(root.produtos_mais_vendidos||[]).map(x=>`<div class="catalog-item"><strong>${escapeHtml(x.descricao)}</strong><span>${x.quantidade}</span></div>`).join('')||'<div class="dash-empty">Sem produtos vendidos no período.</div>'}</div></div></div>`}catch{content.className='dash-empty';content.textContent='Não foi possível carregar o dashboard. Verifique o login e o servidor.'}}catalogView.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>load(Number(b.dataset.period)));document.getElementById('dashApply').onclick=()=>load();await load(1);}
+
+  document.querySelectorAll('.tab').forEach(tab=>{
+    tab.addEventListener('click', async ()=>{
+      if(tab.dataset.tab === 'os'){
+        showToast('Módulo de O.S. em breve');
+        return;
+      }
+      document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t===tab));
+      const resource=tab.dataset.tab;
+      const isDocument=resource==='orcamento';
+      document.querySelector('.topbar').hidden=!isDocument;
+      documentView.hidden=!isDocument;
+      catalogView.hidden=isDocument;
+      if(resource==='pedidos') await showOrders(); else if(resource==='producao') await showProduction(); else if(resource==='agenda') await window.showDeliveryAgenda?.(); else if(resource==='dashboard') await showDashboard(); else if(resource==='documentos-antigos') await showLegacyDocuments(); else if(!isDocument) await showCatalog(resource);
+    });
+  });
+
+  // Init
+  els.data.value = todayISO();
+  renderItems();
+  items.push(newItem());
+  renderItems();
+  ensureLogin().then(ok=>{if(ok) refreshHistory();});
+})();
+</script>
+
+<script src="assets/js/app.js"></script>
+<script src="assets/js/navigation.js"></script>
+<script src="assets/js/document-summary.js"></script>
+<script src="assets/js/dashboard-filter.js"></script>
+<script src="assets/js/dashboard-documents.js"></script>
+<script src="assets/js/dashboard-inova.js"></script>
+<script src="assets/js/production-status.js"></script>
+<script src="assets/js/production-documents.js"></script>
+<script src="assets/js/page-state.js"></script>
+<script src="assets/js/users.js"></script>
+<script src="assets/js/admin-delete.js"></script>
+<script src="assets/js/order-control-info.js"></script>
+<script src="assets/js/vendor-document-lock.js"></script>
+<script src="assets/js/payment-entries.js"></script>
+<script src="assets/js/quick-sales.js?v=20260806-2"></script>
+<script src="assets/js/quick-sales-dashboard.js"></script>
+<script src="assets/js/dashboard-balances.js"></script>
+<script src="assets/js/product-autocomplete.js"></script>
+<script src="assets/js/document-pages.js"></script>
+<script src="assets/js/dashboard-goal.js"></script>
+<script src="assets/js/dashboard-drilldown.js"></script>
+<script src="assets/js/delivery-agenda.js"></script>
+<script src="assets/js/order-detail.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="assets/js/product-import.js"></script>
+</body>
+</html>

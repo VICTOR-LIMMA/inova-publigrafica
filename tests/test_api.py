@@ -1,0 +1,534 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import tempfile
+import threading
+import unittest
+from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from backend.app import Application
+from backend.config import Settings
+from backend.database import initialize
+from backend.auth import AuthService
+
+
+class ApiTestCase(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        root = Path(self.temp_dir.name)
+        settings = Settings(
+            base_dir=root,
+            database_path=root / "teste.db",
+            static_dir=Path(__file__).resolve().parent.parent,
+            host="127.0.0.1",
+            port=0,
+            max_request_bytes=1024 * 1024,
+        )
+        self.server = Application(settings).create_server()
+        self.auth = AuthService(settings.database_path)
+        self.auth.create_user('Administrador','admin','senha-segura','administrador')
+        self.token, _ = self.auth.login('admin','senha-segura')
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        host, port = self.server.server_address
+        self.base_url = f"http://{host}:{port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.thread.join(timeout=2)
+        self.server.server_close()
+        self.temp_dir.cleanup()
+
+    def request(self, path, method="GET", payload=None):
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request = Request(
+            f"{self.base_url}{path}",
+            data=body,
+            method=method,
+            headers={"Content-Type": "application/json", "Cookie": f"publigraf_session={self.token}"},
+        )
+        with urlopen(request, timeout=2) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def document(self, record_id="teste-documento"):
+        return {
+            "id": record_id,
+            "numero": "000001",
+            "clienteNome": "Cliente de teste",
+            "status": "Rascunho",
+            "itens": [],
+        }
+
+    def os(self, record_id="teste-os"):
+        return {
+            "id": record_id,
+            "numero": "000001",
+            "cliente": "Cliente de teste",
+            "status": "Aguardando aprovação",
+        }
+
+    def test_health(self):
+        status, body = self.request("/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"status": "ok", "database": "sqlite", "database_url": "ausente"})
+
+    def test_tela_principal_disponivel(self):
+        with urlopen(f"{self.base_url}/orcamento-publigraf.html", timeout=2) as response:
+            page = response.read().decode("utf-8")
+        self.assertEqual(response.status, 200)
+        self.assertIn("Inova Digital", page)
+
+    def test_sequencias_nao_repetem_numeros(self):
+        def request_number():
+            _, body = self.request("/api/sequencias/orcamento/proximo", "POST", {})
+            return body["numero"]
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            numbers = list(executor.map(lambda _: request_number(), range(16)))
+
+        self.assertEqual(len(numbers), len(set(numbers)))
+        self.assertEqual(sorted(numbers), [f"{number:06d}" for number in range(1, 17)])
+        _, order = self.request("/api/sequencias/pedido/proximo", "POST", {})
+        _, service_order = self.request("/api/sequencias/os/proximo", "POST", {})
+        self.assertEqual(order["numero"], "000001")
+        self.assertEqual(service_order["numero"], "000001")
+
+    def test_listar_documentos(self):
+        status, body = self.request("/api/documentos")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, [])
+
+    def test_salvar_documento(self):
+        status, body = self.request("/api/documentos", "POST", self.document())
+        self.assertEqual(status, 200)
+        self.assertEqual(body["id"], "teste-documento")
+        _, documents = self.request("/api/documentos")
+        self.assertEqual(len(documents), 1)
+        self.assertEqual(documents[0]["numero"], "000001")
+
+    def test_pedido_principal_exige_prazo_e_aparece_na_agenda(self):
+        payload = self.document("pedido-com-entrega")
+        deadline = date.today() + timedelta(days=2)
+        payload.update({
+            "tipo": "Pedido", "status": "Arte-Final", "data": date.today().isoformat(),
+            "prazoEntrega": deadline.isoformat(), "total": 75,
+            "cliente": {"nome": "Cliente da agenda"},
+            "items": [{"desc": "Caneca personalizada", "qtd": 1, "valor": 75}],
+        })
+        status, saved = self.request("/api/documentos", "POST", payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["prazoEntrega"], deadline.isoformat())
+
+        _, agenda = self.request(f"/api/agenda-entregas?mes={deadline.strftime('%Y-%m')}")
+        self.assertTrue(any(item["id"] == "pedido-com-entrega" for item in agenda["pedidos"]))
+
+        collected = self.document("pedido-ja-retirado")
+        collected.update({
+            "numero": "000003", "tipo": "Pedido", "status": "Entregue", "data": date.today().isoformat(),
+            "prazoEntrega": deadline.isoformat(), "cliente": {"nome": "Cliente que retirou"},
+        })
+        self.request("/api/documentos", "POST", collected)
+        _, agenda_after_collection = self.request(f"/api/agenda-entregas?mes={deadline.strftime('%Y-%m')}")
+        self.assertFalse(any(item["id"] == "pedido-ja-retirado" for item in agenda_after_collection["pedidos"]))
+
+        missing_deadline = self.document("pedido-sem-entrega")
+        missing_deadline.update({"tipo": "Pedido", "status": "Arte-Final"})
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/documentos", "POST", missing_deadline)
+        self.assertEqual(error.exception.code, 400)
+
+        overdue = self.document("pedido-atrasado")
+        overdue.update({
+            "numero": "000002", "tipo": "Pedido", "status": "Arte-Final",
+            "data": date.today().isoformat(), "prazoEntrega": (date.today() - timedelta(days=1)).isoformat(),
+        })
+        self.request("/api/documentos", "POST", overdue)
+        _, dashboard = self.request(f"/api/dashboard?inicio={date.today().isoformat()}&fim={date.today().isoformat()}")
+        self.assertEqual(dashboard["atrasados"], 1)
+
+    def test_salvar_e_listar_ordens_de_servico(self):
+        status, body = self.request("/api/os", "POST", self.os())
+        self.assertEqual(status, 200)
+        self.assertEqual(body["id"], "teste-os")
+        _, records = self.request("/api/os")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["cliente"], "Cliente de teste")
+
+    def test_excluir_registro_de_teste(self):
+        self.request("/api/documentos", "POST", self.document("teste-remocao"))
+        status, body = self.request("/api/documentos/teste-remocao", "DELETE")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"ok": True})
+        _, documents = self.request("/api/documentos")
+        self.assertEqual(documents, [])
+
+    def test_exclusao_de_pedido_remove_dashboard_e_agenda(self):
+        """Excluir um pedido não pode deixá-lo em nenhuma consulta operacional."""
+        deadline = date.today() + timedelta(days=1)
+        pedido = self.document("pedido-para-excluir")
+        pedido.update({
+            "tipo": "Pedido", "status": "Arte-Final", "data": date.today().isoformat(),
+            "prazoEntrega": deadline.isoformat(), "total": 100, "valorPago": 40,
+            "formaPagamento": "PIX", "cliente": {"nome": "Cliente de exclusão"},
+            "items": [{"desc": "Banner", "qtd": 1, "valor": 100}],
+        })
+        self.request("/api/documentos", "POST", pedido)
+
+        _, antes = self.request(f"/api/dashboard?inicio={date.today().isoformat()}&fim={date.today().isoformat()}")
+        self.assertEqual(antes["pedidos_inova"], 1)
+        self.assertEqual(antes["vendas_mes"], 100.0)
+        self.assertEqual(antes["saldo_a_receber"], 60.0)
+        _, agenda_antes = self.request(f"/api/agenda-entregas?mes={deadline.strftime('%Y-%m')}")
+        self.assertTrue(any(item["id"] == "pedido-para-excluir" for item in agenda_antes["pedidos"]))
+
+        self.request("/api/documentos/pedido-para-excluir", "DELETE")
+
+        _, depois = self.request(f"/api/dashboard?inicio={date.today().isoformat()}&fim={date.today().isoformat()}")
+        self.assertEqual(depois["pedidos_inova"], 0)
+        self.assertEqual(depois["vendas_mes"], 0.0)
+        self.assertEqual(depois["saldo_a_receber"], 0.0)
+        _, agenda_depois = self.request(f"/api/agenda-entregas?mes={deadline.strftime('%Y-%m')}")
+        self.assertFalse(any(item["id"] == "pedido-para-excluir" for item in agenda_depois["pedidos"]))
+
+    def test_exclusao_nao_reutiliza_numero(self):
+        _, first = self.request("/api/sequencias/orcamento/proximo", "POST", {})
+        document = self.document("teste-sequencia")
+        document["numero"] = first["numero"]
+        self.request("/api/documentos", "POST", document)
+        self.request("/api/documentos/teste-sequencia", "DELETE")
+        _, second = self.request("/api/sequencias/orcamento/proximo", "POST", {})
+        self.assertEqual(first["numero"], "000001")
+        self.assertEqual(second["numero"], "000002")
+
+    def test_edicao_nao_permite_alterar_numero(self):
+        self.request("/api/documentos", "POST", self.document("teste-edicao"))
+        altered = self.document("teste-edicao")
+        altered["numero"] = "000002"
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/documentos", "POST", altered)
+        self.assertEqual(error.exception.code, 400)
+
+    def test_crud_busca_e_inativacao_de_clientes(self):
+        client = {
+            "nome": "Maria da Silva", "nome_fantasia": "Maria Artes", "tipo": "fisica",
+            "documento": "123.456.789-01", "telefone": "71999990000", "whatsapp": "71999990000",
+            "email": "maria@example.com", "cidade": "Camaçari", "estado": "BA", "ativo": True,
+        }
+        status, created = self.request("/api/clientes", "POST", client)
+        self.assertEqual(status, 201)
+        client["nome"] = "Maria da Silva Atualizada"
+        _, updated = self.request(f"/api/clientes/{created['id']}", "PUT", client)
+        self.assertEqual(updated["nome"], "Maria da Silva Atualizada")
+        _, listing = self.request("/api/clientes?busca=7199999&pagina=1&por_pagina=10")
+        self.assertEqual(listing["total"], 1)
+
+        connection = sqlite3.connect(self.server.application.settings.database_path)
+        connection.execute(
+            "INSERT INTO registros VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("registro-cliente", "documento", "000001", "", "", "", json.dumps({"cliente_id": created["id"]})),
+        )
+        connection.commit()
+        connection.close()
+        _, result = self.request(f"/api/clientes/{created['id']}", "DELETE")
+        self.assertEqual(result["acao"], "inativado")
+        _, inactive = self.request(f"/api/clientes/{created['id']}")
+        self.assertEqual(inactive["ativo"], 0)
+
+    def test_crud_produtos_validacao_e_relacionamento(self):
+        _, category = self.request("/api/categorias", "POST", {"nome": "Impressão", "descricao": "Materiais impressos"})
+        product = {
+            "categoria_id": category["id"], "nome": "Banner", "descricao": "Banner em lona",
+            "unidade_venda": "metro_quadrado", "preco_padrao": 55.5, "permite_medida": True, "ativo": True,
+        }
+        status, created = self.request("/api/produtos", "POST", product)
+        self.assertEqual(status, 201)
+        product["preco_padrao"] = 60
+        _, updated = self.request(f"/api/produtos/{created['id']}", "PUT", product)
+        self.assertEqual(updated["preco_padrao"], 60.0)
+        _, listing = self.request("/api/produtos?busca=lona&pagina=1&por_pagina=5")
+        self.assertEqual(listing["dados"][0]["categoria_nome"], "Impressão")
+
+        invalid = {"nome": "Inválido", "tipo": "juridica", "documento": "123"}
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/clientes", "POST", invalid)
+        self.assertEqual(error.exception.code, 400)
+
+        connection = sqlite3.connect(self.server.application.settings.database_path)
+        connection.execute(
+            "INSERT INTO registros VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("registro-produto", "documento", "000002", "", "", "", json.dumps({"produto_id": created["id"]})),
+        )
+        connection.commit()
+        connection.close()
+        _, result = self.request(f"/api/produtos/{created['id']}", "DELETE")
+        self.assertEqual(result["acao"], "inativado")
+        _, inactive = self.request(f"/api/produtos/{created['id']}")
+        self.assertEqual(inactive["ativo"], 0)
+
+    def test_importacao_de_produtos_cria_categoria_e_ignora_repetidos(self):
+        payload = {"linhas": [
+            {"nome": "Lona 440g", "categoria": "Lonas", "unidade_venda": "metro quadrado", "preco_padrao": "45,50", "permite_medida": "sim", "ativo": "sim"},
+            {"nome": "Lona 440g", "categoria": "Lonas", "unidade_venda": "metro quadrado", "preco_padrao": "45,50"},
+            {"nome": "", "categoria": "Lonas", "unidade_venda": "unidade", "preco_padrao": "10"},
+        ]}
+        status, report = self.request("/api/produtos/importar", "POST", payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(report["importados"], 1)
+        self.assertEqual(report["ignorados"], 1)
+        self.assertEqual(report["erros"][0]["linha"], 4)
+        _, products = self.request("/api/produtos?busca=Lona&pagina=1&por_pagina=10")
+        self.assertEqual(products["total"], 1)
+        self.assertEqual(products["dados"][0]["categoria_nome"], "Lonas")
+        self.assertEqual(products["dados"][0]["preco_padrao"], 45.5)
+
+    def test_pedidos_calculo_edicao_cancelamento_duplicacao_e_filtros(self):
+        payload = {"loja_id":"loja-g1","vendedor_id":"vendedor-1","data_pedido":"2026-08-03","status":"Aprovado","desconto_valor":10,"desconto_percentual":10,"valor_pago":50,"itens":[{"descricao":"Banner","quantidade":2,"unidade":"metro_quadrado","largura":2,"altura":1.5,"valor_unitario":100}]}
+        status, created = self.request("/api/pedidos", "POST", payload)
+        self.assertEqual(status, 201); self.assertEqual(created["numero"], "000001")
+        self.assertEqual(created["itens"][0]["area"], 3.0); self.assertEqual(created["subtotal"], 200.0); self.assertEqual(created["total"], 170.0); self.assertEqual(created["saldo"], 120.0)
+        payload["valor_pago"] = 170
+        _, edited = self.request(f"/api/pedidos/{created['id']}", "PUT", payload)
+        self.assertEqual(edited["numero"], "000001"); self.assertEqual(edited["saldo"], 0.0)
+        _, filtered = self.request("/api/pedidos?busca=loja-g1&status=Aprovado&pagina=1&por_pagina=10")
+        self.assertEqual(filtered["total"], 1)
+        status, copied = self.request(f"/api/pedidos/{created['id']}/duplicar", "POST", {})
+        self.assertEqual(status, 201); self.assertEqual(copied["numero"], "000002")
+        _, cancelled = self.request(f"/api/pedidos/{created['id']}/cancelar", "POST", {"motivo_cancelamento":"Cliente desistiu"})
+        self.assertEqual(cancelled["status"], "Cancelado"); self.assertTrue(cancelled["cancelado_em"])
+
+    def test_producao_so_altera_status_e_historico_registra_usuario(self):
+        payload={"status":"Aprovado","itens":[{"descricao":"Placa","quantidade":1,"unidade":"unidade","valor_unitario":50}]}
+        _, order=self.request('/api/pedidos','POST',payload)
+        _, details=self.request(f"/api/pedidos/{order['id']}")
+        self.assertTrue(any(item['acao']=='criação do pedido' for item in details['historico']))
+        self.auth.create_user('Produção','producao','senha-segura','producao')
+        self.token,_=self.auth.login('producao','senha-segura')
+        with self.assertRaises(HTTPError) as error:self.request(f"/api/pedidos/{order['id']}",'PUT',payload)
+        self.assertEqual(error.exception.code,403)
+        _, changed=self.request(f"/api/pedidos/{order['id']}/status",'POST',{'status':'Produção'})
+        self.assertEqual(changed['status'],'Produção')
+
+    def test_multiplos_pagamentos_cancelamento_e_relatorio(self):
+        _,order=self.request('/api/pedidos','POST',{'itens':[{'descricao':'Serviço','quantidade':1,'unidade':'servico','valor_unitario':100}]})
+        _,payments=self.request(f"/api/pagamentos/{order['id']}",'POST',{'valor':30,'forma_pagamento':'PIX'})
+        _,payments=self.request(f"/api/pagamentos/{order['id']}",'POST',{'valor':70,'forma_pagamento':'dinheiro'})
+        _,detail=self.request(f"/api/pedidos/{order['id']}");self.assertEqual(detail['saldo'],0)
+        payment_to_cancel=next(payment for payment in payments if payment['valor']==70)
+        self.request(f"/api/pagamentos/{payment_to_cancel['id']}/cancelar",'POST',{'motivo_cancelamento':'Correção'})
+        _,detail=self.request(f"/api/pedidos/{order['id']}");self.assertEqual(detail['saldo'],70)
+        _,report=self.request('/api/relatorios');self.assertGreaterEqual(report['saldo_a_receber'],70)
+
+    def test_dashboard_usa_indicadores_agregados(self):
+        self.request('/api/pedidos','POST',{'status':'Produção','itens':[{'descricao':'Produto','quantidade':1,'unidade':'unidade','valor_unitario':80}]})
+        _,dashboard=self.request('/api/dashboard')
+        self.assertGreaterEqual(dashboard['em_producao'],1)
+        self.assertIn('ultimos_pedidos',dashboard)
+
+    def test_dashboard_lista_os_pedidos_que_compoem_o_indicador(self):
+        payload = self.document('detalhe-dashboard')
+        payload.update({
+            'tipo': 'Pedido', 'status': 'Produção', 'data': date.today().isoformat(),
+            'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+            'total': 100, 'valorPago': 40, 'valorRestante': 60,
+            'pagamentos': [{'valor': 40, 'forma': 'PIX'}],
+            'cliente': {'nome': 'Cliente do indicador'},
+            'items': [{'desc': 'Banner do indicador', 'qtd': 1, 'valor': 100}],
+        })
+        self.request('/api/documentos', 'POST', payload)
+        period = f"inicio={date.today().isoformat()}&fim={date.today().isoformat()}"
+        _, pending = self.request(f'/api/dashboard/detalhes?tipo=receber&{period}')
+        self.assertEqual(pending['itens'][0]['id'], 'detalhe-dashboard')
+        self.assertEqual(pending['itens'][0]['saldo'], 60)
+        _, production = self.request(f'/api/dashboard/detalhes?tipo=em_producao&{period}')
+        self.assertEqual(production['itens'][0]['status'], 'Produção')
+
+
+    def test_registrar_venda_rapida_e_exibir_no_dashboard(self):
+        payload = {
+            'descricao': 'Impressão colorida', 'valor_vendido': 25,
+            'valor_pago': 20, 'vendedor': 'Administrador',
+            'loja': 'Loja G1', 'forma_pagamento': 'PIX',
+            'data_venda': date.today().isoformat(),
+        }
+        status, sale = self.request('/api/vendas-rapidas', 'POST', payload)
+        self.assertEqual(status, 201)
+        self.assertEqual(sale['saldo'], 5)
+        _, sales = self.request('/api/vendas-rapidas')
+        self.assertEqual(sales[0]['descricao'], 'Impressão colorida')
+        self.assertEqual(sales[0]['loja'], 'Loja G1')
+        status, settled = self.request(
+            f"/api/vendas-rapidas/{sale['id']}/pagamentos", 'POST',
+            {'valor': 5, 'forma_pagamento': 'Dinheiro'},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(settled['saldo'], 0)
+        _, payments = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos")
+        self.assertEqual(len(payments), 2)
+        _, cancelled = self.request(
+            f"/api/vendas-rapidas/{sale['id']}/cancelar", 'POST',
+            {'login': 'admin', 'senha': 'senha-segura', 'motivo': 'Correção de lançamento'},
+        )
+        self.assertTrue(cancelled['cancelado_em'])
+        day = date.today().isoformat()
+        _, dashboard = self.request(f'/api/dashboard?inicio={day}&fim={day}')
+        self.assertEqual(dashboard['vendas_rapidas_total'], 0)
+        self.assertFalse(dashboard['vendas_rapidas'])
+        self.assertEqual(dashboard['saldo_total'], 0)
+        self.assertEqual(dashboard['valores_a_receber'], 0)
+
+
+    def test_administrador_cadastra_e_lista_usuarios(self):
+        status, created = self.request('/api/usuarios', 'POST', {
+            'nome': 'Vendedor Loja G1', 'login': 'vendedor.g1',
+            'senha': 'senha-segura', 'perfil': 'vendedor',
+        })
+        self.assertEqual(status, 201)
+        self.assertIn('id', created)
+        _, users = self.request('/api/usuarios')
+        self.assertTrue(any(user['login'] == 'vendedor.g1' for user in users))
+
+    def test_administrador_edita_e_exclui_usuario(self):
+        _, created = self.request('/api/usuarios', 'POST', {
+            'nome': 'Vendedor Antigo', 'login': 'vendedor.antigo',
+            'senha': 'senha-segura', 'perfil': 'vendedor',
+        })
+        status, updated = self.request(f"/api/usuarios/{created['id']}", 'PUT', {
+            'nome': 'Vendedor Atualizado', 'login': 'vendedor.novo',
+            'senha': 'nova-senha-segura', 'perfil': 'vendedor', 'ativo': True,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(updated['nome'], 'Vendedor Atualizado')
+        token, user = self.auth.login('vendedor.novo', 'nova-senha-segura')
+        self.assertEqual(user['id'], created['id'])
+        status, body = self.request(f"/api/usuarios/{created['id']}", 'DELETE')
+        self.assertEqual(status, 200)
+        self.assertTrue(body['ok'])
+        self.assertIsNone(self.auth.current(token))
+
+    def test_nao_permite_excluir_ultimo_administrador(self):
+        administrator = self.auth.current(self.token)
+        with self.assertRaises(HTTPError) as error:
+            self.request(f"/api/usuarios/{administrator['id']}", 'DELETE')
+        self.assertEqual(error.exception.code, 400)
+
+    def test_vendedor_nao_pode_gerenciar_usuarios(self):
+        user_id = self.auth.create_user('Vendedor', 'vendedor.usuarios', 'senha-segura', 'vendedor')
+        vendor_token, _ = self.auth.login('vendedor.usuarios', 'senha-segura')
+        self.token = vendor_token
+        with self.assertRaises(HTTPError) as error:
+            self.request(f'/api/usuarios/{user_id}', 'PUT', {
+                'nome': 'Outro Nome', 'login': 'vendedor.usuarios', 'perfil': 'vendedor', 'ativo': True,
+            })
+        self.assertEqual(error.exception.code, 403)
+
+
+    def test_vendedor_precisa_de_autorizacao_administrativa_para_excluir_documento(self):
+        _, document = self.request('/api/documentos', 'POST', self.document('documento-protegido'))
+        self.auth.create_user('Vendedor', 'vendedor', 'senha-segura', 'vendedor')
+        vendor_token, _ = self.auth.login('vendedor', 'senha-segura')
+        administrator_token = self.token
+        self.token = vendor_token
+        with self.assertRaises(HTTPError) as error:
+            self.request(f"/api/documentos/{document['id']}", 'DELETE')
+        self.assertEqual(error.exception.code, 403)
+        self.token = administrator_token
+        status, body = self.request(
+            f"/api/documentos/{document['id']}/excluir-autorizado", 'POST',
+            {'login': 'admin', 'senha': 'senha-segura'},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(body['ok'])
+
+
+    def test_documento_registra_usuario_criador_no_servidor(self):
+        _, document = self.request('/api/documentos', 'POST', self.document('documento-com-criador'))
+        self.assertEqual(document['criadoPor']['login'], 'admin')
+
+
+    def test_vendedor_edita_apenas_status_e_valor_pago_do_pedido(self):
+        payload = self.document('pedido-restrito')
+        payload.update({'tipo': 'Pedido', 'status': 'Arte-Final', 'prazoEntrega': date.today().isoformat(), 'total': 100, 'valorPago': 0, 'valorRestante': 100, 'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 100, 'entregaStatus': 'Pendente'}]})
+        _, document = self.request('/api/documentos', 'POST', payload)
+        self.auth.create_user('Vendedor', 'vendedor.edicao', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('vendedor.edicao', 'senha-segura')
+        forbidden = dict(document)
+        forbidden['cliente'] = {'nome': 'Cliente alterado'}
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos', 'POST', forbidden)
+        self.assertEqual(error.exception.code, 400)
+        allowed = dict(document)
+        allowed.update({'status': 'Disponível para Retirada', 'valorPago': 40, 'valorRestante': 60, 'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 100, 'entregaStatus': 'Entregue'}]})
+        _, saved = self.request('/api/documentos', 'POST', allowed)
+        self.assertEqual(saved['status'], 'Disponível para Retirada')
+        self.assertEqual(saved['valorRestante'], 60)
+        self.assertEqual(saved['items'][0]['entregaStatus'], 'Entregue')
+
+    def test_pedido_fica_parcialmente_entregue_quando_so_parte_dos_itens_e_entregue(self):
+        payload = self.document('pedido-entrega-parcial')
+        payload.update({
+            'tipo': 'Pedido', 'status': 'Produção', 'prazoEntrega': date.today().isoformat(),
+            'items': [
+                {'desc': 'Cartão de visita', 'qtd': 1, 'valor': 30, 'entregaStatus': 'Entregue'},
+                {'desc': 'Banner', 'qtd': 1, 'valor': 70, 'entregaStatus': 'Pendente'},
+            ],
+        })
+        _, saved = self.request('/api/documentos', 'POST', payload)
+        self.assertEqual(saved['status'], 'Parcialmente Entregue')
+
+
+    def test_pedido_so_pode_ser_retirado_sem_saldo_pendente(self):
+        payload = self.document('pedido-saldo-pendente')
+        payload.update({
+            'tipo': 'Pedido', 'status': 'Entregue', 'total': 100,
+            'prazoEntrega': date.today().isoformat(),
+            'valorPago': 0, 'valorRestante': 100,
+        })
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos', 'POST', payload)
+        self.assertEqual(error.exception.code, 400)
+
+        payload['pagamentos'] = [{'valor': 100, 'forma': 'PIX'}]
+        _, saved = self.request('/api/documentos', 'POST', payload)
+        self.assertEqual(saved['status'], 'Entregue')
+        self.assertEqual(saved['valorRestante'], 0)
+
+
+class MigrationTestCase(unittest.TestCase):
+    def test_migracao_inicia_apos_maior_numero_existente(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "legado.db"
+            connection = sqlite3.connect(database_path)
+            connection.execute(
+                """
+                CREATE TABLE registros (
+                    id TEXT PRIMARY KEY, categoria TEXT NOT NULL, numero TEXT NOT NULL,
+                    cliente TEXT, status TEXT, atualizado_em TEXT NOT NULL, dados_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.executemany(
+                "INSERT INTO registros VALUES (?, ?, ?, '', '', '', ?)",
+                [
+                    ("orcamento-legado", "documento", "000007", '{"tipo":"Orçamento"}'),
+                    ("pedido-legado", "documento", "000021", '{"tipoDocumento":"Pedido"}'),
+                    ("os-legado", "os", "000003", '{}'),
+                ],
+            )
+            connection.commit()
+            connection.close()
+
+            initialize(database_path)
+            connection = sqlite3.connect(database_path)
+            sequences = dict(connection.execute("SELECT tipo, proximo_numero FROM sequencias"))
+            connection.close()
+
+        self.assertEqual(sequences, {"orcamento": 8, "pedido": 22, "os": 4})
+
+
+if __name__ == "__main__":
+    unittest.main()

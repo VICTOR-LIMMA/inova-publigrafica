@@ -1,0 +1,110 @@
+/* Torna os indicadores do dashboard clicáveis e mostra os lançamentos que formam cada valor. */
+(function () {
+  const mapping = {
+    'Pedidos abertos': 'abertos',
+    'Produção': 'em_producao',
+    'Prontos': 'prontos',
+    'Atrasados': 'atrasados',
+    'Pedidos INOVA': 'inova',
+    'Vendas': 'vendas',
+    'Recebido': 'recebido',
+    'Valores a receber': 'receber',
+    'Vendas rápidas': 'vendas_rapidas',
+    'Saldo total': 'saldo_total',
+  };
+  let dashboardQuery = '';
+
+  const escapeHtml = value => {
+    const node = document.createElement('div');
+    node.textContent = value || '';
+    return node.innerHTML;
+  };
+  const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const dateBR = value => value ? String(value).split('-').reverse().join('/') : '—';
+  const statusClass = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-');
+
+  const originalFetch = window.fetch;
+  window.fetch = function (url, options) {
+    const target = new URL(String(url), window.location.origin);
+    if (target.pathname === '/api/dashboard') dashboardQuery = target.search;
+    return originalFetch.call(this, url, options);
+  };
+
+  function metricCards() {
+    const grid = document.querySelector('#dashContent .dash-grid');
+    if (!grid) return;
+    grid.querySelectorAll('.dash-card').forEach(card => {
+      const label = card.querySelector('b')?.textContent.trim();
+      const type = mapping[label];
+      if (!type || card.dataset.dashboardDetail === type) return;
+      card.dataset.dashboardDetail = type;
+      card.classList.add('dash-card-clickable');
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('aria-label', `Ver detalhes de ${label}`);
+      card.onclick = () => showDetails(type, label);
+      card.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          showDetails(type, label);
+        }
+      };
+    });
+  }
+
+  async function showDetails(type, title) {
+    const content = document.getElementById('dashContent');
+    if (!content) return;
+    let section = document.getElementById('dashboardMetricDetails');
+    if (!section) {
+      section = document.createElement('section');
+      section.id = 'dashboardMetricDetails';
+      section.className = 'dash-side dashboard-metric-details';
+      content.appendChild(section);
+    }
+    document.querySelectorAll('.dash-card-clickable.is-selected').forEach(card => card.classList.remove('is-selected'));
+    document.querySelector(`.dash-card[data-dashboard-detail="${CSS.escape(type)}"]`)?.classList.add('is-selected');
+    section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>Pedidos e lançamentos que compõem este indicador.</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
+    section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    try {
+      const query = new URLSearchParams(dashboardQuery);
+      query.set('tipo', type);
+      const response = await fetch(`/api/dashboard/detalhes?${query.toString()}`);
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      section.innerHTML = renderDetails(title, data.itens || []);
+      section.querySelector('#closeMetricDetails').onclick = () => {
+        section.remove();
+        document.querySelectorAll('.dash-card-clickable.is-selected').forEach(card => card.classList.remove('is-selected'));
+      };
+      section.querySelectorAll('[data-open-dashboard-document]').forEach(button => {
+        button.onclick = () => {
+          window.openOrderDetail?.(button.dataset.openDashboardDocument);
+        };
+      });
+      section.querySelectorAll('[data-open-quick-sales]').forEach(button => {
+        button.onclick = () => document.querySelector('.sidebar-nav [data-tab="vendas-rapidas"]')?.click();
+      });
+    } catch (_) {
+      section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>Pedidos e lançamentos que compõem este indicador.</p></div><button type="button" class="mini-btn" id="closeMetricDetails">Fechar</button></div><div class="dash-empty">Não foi possível carregar os detalhes agora.</div>`;
+      section.querySelector('#closeMetricDetails').onclick = () => section.remove();
+    }
+  }
+
+  function renderDetails(title, items) {
+    const rows = items.map(item => {
+      const action = item.origem === 'documento'
+        ? `<button type="button" class="mini-btn" data-open-dashboard-document="${escapeHtml(item.numero)}">Abrir pedido</button>`
+        : item.origem === 'venda_rapida'
+          ? '<button type="button" class="mini-btn" data-open-quick-sales>Vendas rápidas</button>'
+          : '<span class="metric-detail-static">Pedido vendido</span>';
+      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `Pedido Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(item.total)}</strong>${Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>` : Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : ''}</div>${action}</div>`;
+    }).join('');
+    return `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${items.length ? `${items.length} ${items.length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados'}.` : 'Nenhum lançamento encontrado para este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div>${items.length ? `<div class="metric-detail-list">${rows}</div>` : '<div class="empty-state">Não há itens para listar com o filtro atual.</div>'}`;
+  }
+
+  const observer = new MutationObserver(() => setTimeout(metricCards, 0));
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('publigraf:dashboard-data', () => setTimeout(metricCards, 30));
+  document.addEventListener('DOMContentLoaded', () => setInterval(metricCards, 500));
+})();
