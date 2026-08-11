@@ -1212,9 +1212,8 @@
   });
 
   function buildPrintReceipt(){
-    if(!currentDocNumber) return;
     const doc = collectDoc();
-    const number = String(doc.number).padStart(6,'0');
+    const number = doc.number ? String(doc.number).padStart(6,'0') : 'A DEFINIR';
     const isOrder = doc.tipo === 'Pedido';
     const payments = Array.isArray(doc.pagamentos) ? doc.pagamentos : [];
     const paymentRows = payments.length
@@ -1252,9 +1251,9 @@
 
   window.addEventListener('beforeprint', buildPrintReceipt);
 
-  async function printDocument(){
-    if(!currentDocNumber) await requestNewDocumentNumber();
-    if(currentDocNumber){ buildPrintReceipt(); window.print(); }
+  function printDocument(){
+    buildPrintReceipt();
+    window.print();
   }
   document.getElementById('btnPDF').addEventListener('click', printDocument);
   document.getElementById('btnImprimir').addEventListener('click', printDocument);
