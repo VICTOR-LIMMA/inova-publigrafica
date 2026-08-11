@@ -1234,8 +1234,8 @@
       ${catalogField('nome','Nome ou razão social')}${catalogField('nome_fantasia','Nome fantasia')}
       <div class="field"><label>Tipo</label><select name="tipo"><option value="fisica">Pessoa física</option><option value="juridica">Pessoa jurídica</option></select></div>
       ${catalogField('documento','CPF ou CNPJ')}${catalogField('telefone','Telefone')}${catalogField('whatsapp','WhatsApp')}
-      ${catalogField('email','E-mail','email')}${catalogField('endereco','Endereço', 'text', true)}
-      ${catalogField('bairro','Bairro')}${catalogField('cidade','Cidade')}${catalogField('estado','Estado', 'text', false, 'maxlength="2"')}${catalogField('cep','CEP')}
+      ${catalogField('email','E-mail','email')}
+      <input name="endereco" type="hidden"><input name="bairro" type="hidden"><input name="cidade" type="hidden"><input name="estado" type="hidden"><input name="cep" type="hidden">
       ${catalogField('observacoes','Observações','textarea',true)}`;
     if(resource === 'categorias') return `${catalogField('nome','Nome')}${catalogField('descricao','Descrição','textarea',true)}`;
     const options = catalogState.categories.filter(c=>c.ativo).map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('');
@@ -1262,8 +1262,8 @@
       <div class="catalog-card">
         <div class="catalog-head"><h2>${record ? 'Editar' : 'Cadastrar'} ${catalogNames[resource].replace('Produtos e serviços','produto ou serviço').replace('Clientes','cliente').replace('Categorias','categoria')}</h2><button class="mini-btn" id="catalogCancel">Limpar</button></div>
           <form class="catalog-form" id="catalogForm">${catalogForm(resource)}
-            <div class="field full ${['produtos', 'categorias'].includes(resource) ? 'catalog-switches' : ''}"><label class="${['produtos', 'categorias'].includes(resource) ? 'catalog-switch' : ''}"><input name="ativo" type="checkbox" checked>${['produtos', 'categorias'].includes(resource) ? '<span class="catalog-switch-control" aria-hidden="true"></span><span>Cadastro ativo</span>' : ' Cadastro ativo'}</label></div>
-          <div class="field full"><button class="btn btn-primary" type="submit">${record ? 'Salvar alterações' : 'Cadastrar'}</button></div>
+            <div class="field full catalog-switches"><label class="catalog-switch"><input name="ativo" type="checkbox" checked><span class="catalog-switch-control" aria-hidden="true"></span><span>Cadastro ativo</span></label></div>
+          <div class="field full catalog-submit"><button class="btn btn-primary" type="submit">${record ? 'Salvar alterações' : resource === 'clientes' ? 'Cadastrar cliente' : 'Cadastrar'}</button></div>
         </form>
       </div>
       <div class="catalog-card">
@@ -1305,7 +1305,7 @@
     if(catalogState.page > data.total_paginas){ catalogState.page=data.total_paginas; return loadCatalog(); }
     const list = document.getElementById('catalogList');
     list.innerHTML = data.dados.length ? data.dados.map(item=>{
-      const subtitle = resource==='clientes' ? [item.documento,item.telefone,item.cidade].filter(Boolean).join(' · ') : resource==='produtos' ? `${item.categoria_nome} · ${unitLabels[item.unidade_venda]} · ${fmt(item.preco_padrao)}` : (item.descricao || 'Sem descrição');
+      const subtitle = resource==='clientes' ? [item.documento,item.telefone,item.whatsapp,item.email].filter(Boolean).join(' · ') : resource==='produtos' ? `${item.categoria_nome} · ${unitLabels[item.unidade_venda]} · ${fmt(item.preco_padrao)}` : (item.descricao || 'Sem descrição');
       const deleteButton = ['produtos','categorias'].includes(resource) ? '<button class="mini-btn danger" data-action="delete">Excluir</button>' : '';
       return `<div class="catalog-item ${item.ativo ? '' : 'inactive'}" data-id="${item.id}"><div><strong>${escapeHtml(item.nome)}</strong><small>${escapeHtml(subtitle)}${item.ativo ? '' : ' · Inativo'}</small></div><div class="catalog-actions"><button class="mini-btn" data-action="edit">Editar</button>${item.ativo ? '<button class="mini-btn danger" data-action="inactive">Inativar</button>' : ''}${deleteButton}</div></div>`;
     }).join('') : '<div class="history-empty">Nenhum cadastro encontrado.</div>';
