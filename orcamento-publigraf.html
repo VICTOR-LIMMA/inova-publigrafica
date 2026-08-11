@@ -791,6 +791,8 @@
   <section id="catalogView" class="catalog-view no-print" hidden></section>
 </div>
 
+<section id="printReceipt" class="print-receipt" aria-hidden="true"></section>
+
 <div id="loginOverlay" class="catalog-card" hidden>
   <div class="login-panel">
     <div class="login-brand" aria-hidden="true"><span class="login-mark">ID</span><span class="login-brand-copy"><b>INOVA DIGITAL</b><small>Comunicação Visual</small></span></div>
@@ -1209,9 +1211,50 @@
     }
   });
 
+  function buildPrintReceipt(){
+    if(!currentDocNumber) return;
+    const doc = collectDoc();
+    const number = String(doc.number).padStart(6,'0');
+    const isOrder = doc.tipo === 'Pedido';
+    const payments = Array.isArray(doc.pagamentos) ? doc.pagamentos : [];
+    const paymentRows = payments.length
+      ? payments.map(payment=>`<div class="print-payment-row"><span>${escapeHtml(payment.forma || 'Outro')}</span><strong>${fmt(payment.valor)}</strong></div>`).join('')
+      : '<div class="print-payment-row"><span>Nenhum pagamento registrado</span><strong>R$ 0,00</strong></div>';
+    const itemRows = doc.items.map((item,index)=>{
+      const quantity = Number(item.qtd)||0;
+      const unit = Number(item.valor)||0;
+      return `<tr><td>${index+1}</td><td>${escapeHtml(item.desc||'Item sem descrição')}</td><td>${quantity.toLocaleString('pt-BR',{maximumFractionDigits:2})}</td><td>${fmt(unit)}</td><td>${fmt(quantity*unit)}</td></tr>`;
+    }).join('');
+    const discount = (Number(doc.descReais)||0) + (Number(doc.subtotal)||0)*(Number(doc.descPerc)||0)/100;
+    const receipt = document.getElementById('printReceipt');
+    receipt.innerHTML = `
+      <div class="print-sheet">
+        <header class="print-company">
+          <div class="print-logo"><div class="print-logo-name"><span class="print-logo-blue">I</span><span class="print-logo-orange">P</span></div><small>INOVA PUBLIGRÁFICA</small></div>
+          <div class="print-company-data"><strong>Inova Publigráfica</strong><span>CNPJ: 54.879.080/0001-26</span><span>Telefone: (71) 4113-4648 · WhatsApp: (71) 98197-6834</span><span>Shopping Villas Boulevard · Loja 09 · Av. Praia de Itapoan, nº 1137</span><span>Vilas do Atlântico · Lauro de Freitas/BA · CEP 42707-650</span></div>
+        </header>
+        <div class="print-dash"></div>
+        <section class="print-title"><h1>${isOrder?'COMPROVANTE DE PEDIDO':'ORÇAMENTO'}</h1><p>DOCUMENTO INTERNO — NÃO É DOCUMENTO FISCAL</p></section>
+        <section class="print-metadata"><div><span>Nº</span><strong>${number}</strong></div><div><span>Data</span><strong>${formatDateBR(doc.data)}</strong></div><div><span>Status</span><strong>${escapeHtml(doc.status||'—')}</strong></div></section>
+        <div class="print-dash"></div>
+        <section class="print-client"><strong>${escapeHtml(doc.cliente.nome||'Consumidor final')}</strong>${doc.cliente.doc?`<span>CPF/CNPJ: ${escapeHtml(doc.cliente.doc)}</span>`:''}${doc.cliente.telefone?`<span>Telefone: ${escapeHtml(doc.cliente.telefone)}</span>`:''}${doc.cliente.vendedor?`<span>Vendedor: ${escapeHtml(doc.cliente.vendedor)}</span>`:''}</section>
+        <div class="print-dash"></div>
+        <table class="print-items"><thead><tr><th>#</th><th>ITEM</th><th>QTD</th><th>VL. UNIT.</th><th>TOTAL</th></tr></thead><tbody>${itemRows||'<tr><td colspan="5">Nenhum item informado</td></tr>'}</tbody></table>
+        <div class="print-dash"></div>
+        <section class="print-summary"><div><span>Subtotal</span><strong>${fmt(doc.subtotal)}</strong></div>${discount>0.005?`<div><span>Desconto</span><strong>− ${fmt(discount)}</strong></div>`:''}</section>
+        <section class="print-total"><strong>TOTAL</strong><b>${fmt(doc.total)}</b></section>
+        <div class="print-dash"></div>
+        <section class="print-payments"><h2>PAGAMENTOS</h2>${paymentRows}<div class="print-payment-row"><span>Valor restante</span><strong>${fmt(doc.valorRestante)}</strong></div>${isOrder&&doc.prazoEntrega?`<div class="print-payment-row"><span>Entrega prevista</span><strong>${formatDateBR(doc.prazoEntrega)}</strong></div>`:''}${!isOrder?`<div class="print-payment-row"><span>Validade</span><strong>${escapeHtml(doc.validade||'10 dias')}</strong></div>`:''}</section>
+        <div class="print-dash"></div>
+        <footer class="print-footer"><strong>INOVA-${number}</strong><span>Obrigado pela preferência.</span><small>Este comprovante não substitui nota fiscal.</small></footer>
+      </div>`;
+  }
+
+  window.addEventListener('beforeprint', buildPrintReceipt);
+
   async function printDocument(){
     if(!currentDocNumber) await requestNewDocumentNumber();
-    if(currentDocNumber) window.print();
+    if(currentDocNumber){ buildPrintReceipt(); window.print(); }
   }
   document.getElementById('btnPDF').addEventListener('click', printDocument);
   document.getElementById('btnImprimir').addEventListener('click', printDocument);
