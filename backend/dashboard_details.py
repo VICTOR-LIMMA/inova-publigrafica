@@ -52,7 +52,7 @@ class DashboardDetailsService:
             ).fetchall()
             quick_sales = connection.execute(
                 """
-                SELECT id, descricao, valor_vendido, valor_pago, vendedor, usuario_id, loja, data_venda
+                SELECT id, descricao, valor_vendido, valor_pago, vendedor, cliente_nome, vendedor_id, usuario_id, loja, data_venda
                   FROM vendas_rapidas
                  WHERE cancelado_em IS NULL
                  ORDER BY data_venda DESC, criado_em DESC
@@ -67,9 +67,9 @@ class DashboardDetailsService:
         orders = [item for item in orders if item]
 
         if user["perfil"] == "vendedor":
-            orders = [item for item in orders if item.get("criador_id") in {None, user["id"]}]
+            orders = [item for item in orders if (item.get("vendedor_id") or item.get("criador_id")) in {None, user["id"]}]
             budgets = [item for item in budgets if item.get("criador_id") in {None, user["id"]}]
-            quick = [item for item in quick if item.get("criador_id") == user["id"]]
+            quick = [item for item in quick if (item.get("vendedor_id") or item.get("criador_id")) == user["id"]]
 
         in_period = lambda item: self._in_period(item["data"], start, end)
         if detail_type == "orcamentos_aprovacao":
@@ -135,7 +135,7 @@ class DashboardDetailsService:
             "data": str(row.get("data_pedido") or ""), "prazo_entrega": str(row.get("prazo_entrega") or ""),
             "status": str(row.get("status") or "Sem status"), "cliente": row.get("cliente_nome") or "Consumidor final",
             "descricao": "Pedido vendido", "total": total, "valor_pago": paid,
-            "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"),
+            "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"), "vendedor_id": row.get("vendedor_id"),
         }
 
     def _legacy_document(self, row):
@@ -156,7 +156,7 @@ class DashboardDetailsService:
             "data": str(document.get("data") or ""), "prazo_entrega": str(document.get("prazoEntrega") or ""),
             "status": str(document.get("status") or "Sem status"),
             "cliente": (document.get("cliente") or {}).get("nome") or "Consumidor final",
-            "descricao": ", ".join(item for item in descriptions if item) or "Pedido sem itens",
+            "descricao": ", ".join(item for item in descriptions if item) or "Documento sem itens",
             "total": total, "valor_pago": paid, "saldo": self._number(document.get("valorRestante")),
             "criador_id": creator.get("id"),
         }
@@ -165,8 +165,8 @@ class DashboardDetailsService:
         total, paid = self._number(row.get("valor_vendido")), self._number(row.get("valor_pago"))
         return {
             "id": row["id"], "origem": "venda_rapida", "numero": "—", "data": str(row.get("data_venda") or ""),
-            "prazo_entrega": "", "status": "Venda rápida", "cliente": row.get("vendedor") or "Não informado",
+            "prazo_entrega": "", "status": "Venda rápida", "cliente": row.get("cliente_nome") or "Cliente Balcão",
             "descricao": row.get("descricao") or "Venda rápida", "total": total, "valor_pago": paid,
             "saldo": max(0, round(total - paid, 2)), "criador_id": row.get("usuario_id"),
-            "loja": row.get("loja") or "",
+            "loja": row.get("loja") or "", "vendedor_id": row.get("vendedor_id"),
         }
