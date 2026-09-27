@@ -21,28 +21,32 @@ class QuickSaleService:
         if not isinstance(payload, dict):
             raise ValidationError("Os dados da venda rápida são inválidos.")
         description = str(payload.get("descricao") or "").strip()
-        seller = self._seller(payload, user)
         store = str(payload.get("loja") or "").strip()
+        client = str(payload.get("cliente_nome") or "Cliente Balcão").strip()
         value = self._amount(payload.get("valor_vendido"), "Valor vendido")
         paid = self._amount(payload.get("valor_pago", 0), "Valor pago", allow_zero=True)
         method = self._payment_method(payload.get("forma_pagamento"), paid)
         if not description:
             raise ValidationError("Informe a descrição do que foi vendido.")
+        if not client or len(client) > 120:
+            raise ValidationError("Informe um nome de cliente com até 120 caracteres.")
         if store not in STORES:
             raise ValidationError("Informe se a venda foi da Loja G1 ou do Quiosque.")
         if paid > value:
             raise ValidationError("O valor pago não pode ser maior que o valor vendido.")
-        sale = {
-            "id": str(uuid4()), "descricao": description, "valor_vendido": value,
-            "valor_pago": paid, "vendedor": seller, "loja": store, "usuario_id": user["id"],
-            "data_venda": self._date(payload.get("data_venda")),
-            "criado_em": datetime.now().isoformat(timespec="seconds"),
-        }
         with database_connection(self.database_path) as connection:
+            seller, seller_id = self._seller(payload, user, connection)
+            sale = {
+                "id": str(uuid4()), "descricao": description, "valor_vendido": value,
+                "valor_pago": paid, "vendedor": seller, "vendedor_id": seller_id,
+                "cliente_nome": client, "loja": store, "usuario_id": user["id"],
+                "data_venda": self._date(payload.get("data_venda")),
+                "criado_em": datetime.now().isoformat(timespec="seconds"),
+            }
             connection.execute(
                 """INSERT INTO vendas_rapidas
-                (id,descricao,valor_vendido,valor_pago,vendedor,usuario_id,data_venda,criado_em,loja)
-                VALUES (:id,:descricao,:valor_vendido,:valor_pago,:vendedor,:usuario_id,:data_venda,:criado_em,:loja)""",
+                (id,descricao,valor_vendido,valor_pago,vendedor,vendedor_id,cliente_nome,usuario_id,data_venda,criado_em,loja)
+                VALUES (:id,:descricao,:valor_vendido,:valor_pago,:vendedor,:vendedor_id,:cliente_nome,:usuario_id,:data_venda,:criado_em,:loja)""",
                 sale,
             )
             if paid > 0:
@@ -129,7 +133,7 @@ class QuickSaleService:
                 where.append(column + " ?")
                 args.append(value)
         if user["perfil"] == "vendedor":
-            where.append("usuario_id = ?")
+            where.append("COALESCE(vendedor_id, usuario_id) = ?")
             args.append(user["id"])
         return where, args
 
@@ -137,7 +141,7 @@ class QuickSaleService:
         row = connection.execute("SELECT * FROM vendas_rapidas WHERE id = ?", (sale_id,)).fetchone()
         if not row:
             raise ValidationError("Venda rápida não encontrada.")
-        if user["perfil"] == "vendedor" and row["usuario_id"] != user["id"]:
+        if user["perfil"] == "vendedor" and (row["vendedor_id"] or row["usuario_id"]) != user["id"]:
             raise ValidationError("Acesso não autorizado a esta venda rápida.")
         if row["cancelado_em"]:
             raise ValidationError("Esta venda rápida foi cancelada.")
@@ -170,13 +174,27 @@ class QuickSaleService:
         connection.execute("UPDATE vendas_rapidas SET valor_pago = ? WHERE id = ?", (total, sale_id))
 
     @staticmethod
-    def _seller(payload, user):
+    def _seller(payload, user, connection):
+        selected_id = str(payload.get("vendedor_id") or "").strip()
         if user["perfil"] == "vendedor":
-            return str(user["nome"] or "").strip()
-        seller = str(payload.get("vendedor") or user.get("nome") or "").strip()
+            if selected_id and selected_id != user["id"]:
+                raise ValidationError("O atendente deve usar o próprio cadastro.")
+            selected_id = user["id"]
+        elif not selected_id:
+            name = str(payload.get("vendedor") or user.get("nome") or "").strip()
+            matches = connection.execute(
+                "SELECT id FROM usuarios WHERE LOWER(nome)=LOWER(?) AND ativo=1 AND perfil IN ('vendedor','administrador')",
+                (name,),
+            ).fetchall()
+            if len(matches) == 1:
+                selected_id = matches[0]["id"]
+        seller = connection.execute(
+            "SELECT id,nome FROM usuarios WHERE id=? AND ativo=1 AND perfil IN ('vendedor','administrador')",
+            (selected_id,),
+        ).fetchone()
         if not seller:
-            raise ValidationError("Informe o vendedor.")
-        return seller
+            raise ValidationError("Selecione um atendente cadastrado e ativo.")
+        return seller["nome"], seller["id"]
 
     @staticmethod
     def _payment_method(value, amount):
