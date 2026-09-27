@@ -349,6 +349,70 @@ class ApiTestCase(unittest.TestCase):
         _, production_status = self.request(f'/api/dashboard/detalhes?tipo=status_producao&{period}')
         self.assertEqual(production_status['itens'][0]['status'], 'Produção')
 
+    def test_dashboard_concilia_orcamento_pedido_e_venda_rapida(self):
+        today = date.today().isoformat()
+        budget = self.document('orcamento-pendente')
+        budget.update({'tipo': 'Orçamento', 'data': today, 'status': 'Aguardando aprovação',
+                       'total': 90, 'cliente': {'nome': 'Cliente orçamento'}})
+        self.request('/api/documentos', 'POST', budget)
+        approved = self.document('orcamento-aprovado')
+        approved.update({'numero': '000002', 'tipo': 'Orçamento', 'data': today,
+                         'status': 'Aprovado', 'total': 50})
+        self.request('/api/documentos', 'POST', approved)
+        order = self.document('pedido-enviar-producao')
+        order.update({'numero': '000001', 'tipo': 'Pedido', 'data': today,
+                      'prazoEntrega': (date.today() + timedelta(days=2)).isoformat(),
+                      'status': 'Enviar para produção', 'total': 100,
+                      'valorPago': 40, 'valorRestante': 60})
+        self.request('/api/documentos', 'POST', order)
+        self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Cópias', 'valor_vendido': 20, 'valor_pago': 20,
+            'vendedor': 'Administrador', 'loja': 'Loja G1',
+            'forma_pagamento': 'PIX', 'data_venda': today,
+        })
+        period = f'inicio={today}&fim={today}'
+        _, dashboard = self.request(f'/api/dashboard?{period}')
+        self.assertEqual((dashboard['orcamentos_aprovacao'], dashboard['valor_orcamentos_aprovacao']), (1, 90))
+        self.assertEqual((dashboard['pedidos_total'], dashboard['enviar_producao']), (1, 1))
+        self.assertEqual((dashboard['vendas_rapidas_total'], dashboard['total_vendido'],
+                          dashboard['pago_total'], dashboard['valores_a_receber']), (20, 120, 60, 60))
+        _, budget_details = self.request(f'/api/dashboard/detalhes?tipo=orcamentos_aprovacao&{period}')
+        self.assertEqual([item['id'] for item in budget_details['itens']], ['orcamento-pendente'])
+        _, send_details = self.request(f'/api/dashboard/detalhes?tipo=enviar_producao&{period}')
+        self.assertEqual([item['id'] for item in send_details['itens']], ['pedido-enviar-producao'])
+        _, paid_details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
+        self.assertEqual(len(paid_details['itens']), 2)
+
+    def test_venda_rapida_vincula_atendimento_e_identifica_cliente(self):
+        _, attendant = self.request('/api/usuarios', 'POST', {
+            'nome': 'Atendimento Ana', 'login': 'ana', 'senha': 'senha-segura',
+            'perfil': 'vendedor',
+        })
+        _, attendants = self.request('/api/atendentes')
+        self.assertIn(attendant['id'], [person['id'] for person in attendants])
+        payload = {'descricao': 'Adesivos', 'valor_vendido': 30, 'valor_pago': 30,
+                   'vendedor_id': attendant['id'], 'cliente_nome': 'Maria da Silva',
+                   'loja': 'Loja G1', 'forma_pagamento': 'PIX'}
+        _, sale = self.request('/api/vendas-rapidas', 'POST', payload)
+        self.assertEqual((sale['vendedor_id'], sale['vendedor'], sale['cliente_nome']),
+                         (attendant['id'], 'Atendimento Ana', 'Maria da Silva'))
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/vendas-rapidas', 'POST', {**payload, 'vendedor_id': 'usuario-inexistente'})
+        self.assertEqual(error.exception.code, 400)
+        self.token, _ = self.auth.login('ana', 'senha-segura')
+        _, own_sales = self.request('/api/vendas-rapidas')
+        self.assertEqual(own_sales[0]['id'], sale['id'])
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/vendas-rapidas', 'POST', {
+                **payload, 'vendedor_id': next(user['id'] for user in self.auth.list_users()
+                                             if user['perfil'] == 'administrador'),
+            })
+        self.assertEqual(error.exception.code, 400)
+        _, own_sale = self.request('/api/vendas-rapidas', 'POST', {
+            **payload, 'vendedor_id': attendant['id'], 'cliente_nome': 'Cliente Balcão',
+        })
+        self.assertEqual(own_sale['cliente_nome'], 'Cliente Balcão')
+
 
     def test_registrar_venda_rapida_e_exibir_no_dashboard(self):
         payload = {
