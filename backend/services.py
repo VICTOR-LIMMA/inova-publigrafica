@@ -175,7 +175,8 @@ class RecordService:
             raise ValidationError("Vendedores podem alterar somente o status e o valor pago de pedidos já lançados.")
         RecordService._validate_vendor_item_delivery_status(previous.get("items"), incoming.get("items"))
         if str(incoming.get("status", "")) not in {
-            "Arte-Final", "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
+            "Arte-Final", "Enviar para produção", "Aguardando Liberação de Produção",
+            "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
         }:
             raise ValidationError("Status de pedido inválido.")
         total = RecordService._payment_number(previous.get("total", 0))
