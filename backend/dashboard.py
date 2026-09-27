@@ -101,13 +101,23 @@ class DashboardService:
                 document = json.loads(row["dados_json"])
             except (TypeError, ValueError, json.JSONDecodeError):
                 continue
+            creator = document.get("criadoPor") or {}
+            if user["perfil"] == "vendedor" and creator.get("id") not in {None, user["id"]}:
+                continue
+            document_date = str(document.get("data") or "")
+            if document.get("tipo") == "Orçamento":
+                if (document.get("status") == "Aguardando aprovação"
+                    and (not inicio or document_date >= inicio)
+                    and (not fim or document_date <= fim)):
+                    result["orcamentos_aprovacao"] += 1
+                    result["valor_orcamentos_aprovacao"] += self._number(document.get("total"))
+                continue
             # Documentos de orçamento não representam uma venda no dashboard.
             if document.get("tipo") != "Pedido":
                 continue
             legacy_deadline = str(document.get("prazoEntrega") or "")
             if self._is_overdue(document.get("status"), legacy_deadline, today):
                 result["atrasados"] += 1
-            document_date = str(document.get("data") or "")
             document_status = str(document.get("status") or "")
             if (inicio and document_date < inicio) or (fim and document_date > fim):
                 continue
@@ -131,6 +141,8 @@ class DashboardService:
         result["vendas_rapidas_recebido"] = self._number(quick_summary["pago"])
         quick_pending = result["vendas_rapidas_total"] - result["vendas_rapidas_recebido"]
         result["saldo_total"] = result["vendas_mes"] + result["vendas_rapidas_total"]
+        result["total_vendido"] = result["saldo_total"]
+        result["pago_total"] = result["recebido_mes"] + result["vendas_rapidas_recebido"]
         result["valores_a_receber"] = result["saldo_a_receber"] + quick_pending
         for row in quick_by_day:
             sales_by_day[str(row["data_venda"])] += self._number(row["total"])
@@ -146,7 +158,7 @@ class DashboardService:
             {"data": day, "total": total} for day, total in sorted(sales_by_day.items())
         ]
         if user["perfil"] == "producao":
-            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "saldo_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido"):
+            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "saldo_total", "total_vendido", "pago_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido", "valor_orcamentos_aprovacao"):
                 result.pop(field, None)
         return result
 
@@ -155,12 +167,14 @@ class DashboardService:
         return {
             "pedidos_abertos": 0, "em_producao": 0, "prontos": 0, "atrasados": 0,
             "pedidos_inova": 0,
+            "orcamentos_aprovacao": 0, "valor_orcamentos_aprovacao": 0.0,
+            "enviar_producao": 0,
             "vendas_dia": 0.0, "vendas_mes": 0.0, "recebido_mes": 0.0,
             "saldo_a_receber": 0.0, "por_status": [], "por_loja": [],
             "por_pagamento": [], "vendas_por_dia": [], "produtos_mais_vendidos": [],
             "ultimos_pedidos": [], "entregas_hoje": [],
             "vendas_rapidas": [], "vendas_rapidas_total": 0.0, "vendas_rapidas_recebido": 0.0,
-            "saldo_total": 0.0, "valores_a_receber": 0.0,
+            "saldo_total": 0.0, "total_vendido": 0.0, "pago_total": 0.0, "valores_a_receber": 0.0,
         }
 
     def _add_order(self, result, status_count, product_count, sales_by_day, order, today):
@@ -176,6 +190,8 @@ class DashboardService:
             result["em_producao"] += 1
         if status == "Arte-Final":
             result["pedidos_inova"] += 1
+        if status == "Enviar para produção":
+            result["enviar_producao"] += 1
         if status in {"Disponível para Retirada", "Pronto"}:
             result["prontos"] += 1
         deadline = str(order.get("prazo_entrega") or "")
