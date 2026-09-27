@@ -567,6 +567,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/premium.css">
+<link rel="stylesheet" href="assets/css/requested-changes.css">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -589,7 +590,7 @@
       <div>
         <div class="brand-name">Inova <span>Publigráfica</span></div>
         <div class="brand-sub">
-          <span class="company-details"><strong>CNPJ 54.879.080/0001-26</strong><br>
+          <span class="company-details"><strong class="company-cnpj">CNPJ 54.879.080/0001-26</strong><br class="company-cnpj">
           Telefone: (71) 4113-4648 · WhatsApp: (71) 98197-6834<br>
           Shopping Villas Boulevard · Loja 09 · Av. Praia de Itapoan, nº 1137,<br>
           Vilas do Atlântico · Lauro de Freitas/BA · CEP 42707-650</span>
@@ -600,7 +601,7 @@
     <div class="doc-meta">
       <div class="doc-meta-head">
         <span class="doc-meta-title"><span class="regmark"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" stroke="#e07a2e" stroke-width="1.6"/><line x1="12" y1="1" x2="12" y2="23" stroke="#e07a2e" stroke-width="1.6"/><line x1="1" y1="12" x2="23" y2="12" stroke="#e07a2e" stroke-width="1.6"/></svg></span> Orçamento</span>
-        <span class="doc-meta-num" id="docNumDisplay">Nº 000006</span>
+        <span class="doc-meta-num" id="docNumDisplay">Nº a definir</span>
       </div>
       <div class="meta-grid">
         <div class="field">
@@ -617,11 +618,8 @@
         <div class="field" style="grid-column: 1 / -1;">
           <label for="fStatus">Status</label>
           <select id="fStatus">
-            <option value="Produção">Produção</option>
-            <option value="Parcialmente Entregue">Parcialmente Entregue</option>
-            <option value="Disponível para Retirada">Disponível para Retirada</option>
-            <option value="Entregue">Entregue</option>
-            <option value="Arte-Final">Arte-Final</option>
+            <option value="Aguardando aprovação">Aguardando aprovação</option>
+            <option value="Aprovado">Aprovado</option>
           </select>
         </div>
         <input type="hidden" id="fLoja" value="Loja G1">
@@ -669,7 +667,7 @@
             <label for="cVendedor">Vendedor</label>
             <input type="text" id="cVendedor" placeholder="Nome do vendedor">
           </div>
-          <div class="field">
+          <div class="field client-document-field">
             <label for="cDoc">CPF/CNPJ</label>
             <input type="text" id="cDoc" placeholder="000.000.000-00">
           </div>
@@ -678,7 +676,7 @@
 
       <!-- Items -->
       <div class="card">
-        <h2 class="card-title"><span class="num">02</span> Itens do orçamento</h2>
+        <h2 class="card-title" id="itemsTitle"><span class="num">02</span> Itens do Orçamento</h2>
         <div class="items-wrap">
           <table class="items">
             <thead>
@@ -703,7 +701,7 @@
       <!-- History -->
       <div class="card no-print">
         <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
-        <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos somente neste navegador.</div>
+        <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos no servidor e podem ser consultados por usuários autorizados.</div>
         <div class="history-list" id="historyList">
           <div class="history-empty">Nenhum documento salvo ainda.</div>
         </div>
@@ -841,6 +839,21 @@
   let currentCreator = null;
   let pendingNumberRequest = null;
   let docsCache = [];
+  const budgetStatuses = ['Aguardando aprovação', 'Aprovado'];
+  const orderStatuses = ['Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
+
+  function syncDocumentPresentation(){
+    const isOrder = els.tipo.value === 'Pedido';
+    const statuses = isOrder ? orderStatuses : budgetStatuses;
+    const selected = els.status.value;
+    els.status.replaceChildren(...statuses.map(status => new Option(status, status)));
+    if (selected && !statuses.includes(selected) && currentDocId) {
+      els.status.add(new Option(`${selected} (status anterior)`, selected));
+    }
+    els.status.value = selected && (statuses.includes(selected) || currentDocId) ? selected : statuses[0];
+    document.body.classList.toggle('document-budget', !isOrder);
+    document.getElementById('itemsTitle').innerHTML = `<span class="num">02</span> Itens do ${isOrder ? 'Pedido' : 'Orçamento'}`;
+  }
 
   async function api(url, options = {}){
     const response = await fetch(url, {
@@ -903,6 +916,7 @@
   }
 
   function renderItems(){
+    syncDocumentPresentation();
     document.getElementById('documentView').classList.toggle('is-pedido', els.tipo.value === 'Pedido');
     if(items.length===0){
       itemsBody.innerHTML = '<tr><td colspan="7"><div class="empty-items">Nenhum item adicionado. Clique em "Adicionar item" para começar.</div></td></tr>';
@@ -1010,6 +1024,7 @@
   }
 
   function resetForm(keepNumber){
+    pendingNumberRequest = null;
     items = [];
     itemSeq = 0;
     els.nome.value = '';
@@ -1022,10 +1037,10 @@
     els.valorPago.value = 0;
     document.getElementById('fPagamentos').value = '[]';
     els.validade.value = '10 dias';
-    els.status.value = 'Produção';
+    els.status.value = 'Aguardando aprovação';
     els.loja.value = 'Loja G1';
     els.prazoEntrega.value = '';
-    els.tipo.value = 'Orçamento';
+    els.tipo.value = window.publigrafDocumentType || 'Orçamento';
     els.data.value = todayISO();
     currentDocId = null;
     currentCreator = null;
@@ -1073,6 +1088,7 @@
   }
 
   function loadDoc(doc){
+    pendingNumberRequest = null;
     currentDocId = doc.id;
     currentCreator = doc.criadoPor || null;
     document.getElementById('documentView').dataset.editing = 'true';
@@ -1080,7 +1096,11 @@
     els.docNum.textContent = 'Nº ' + String(doc.number).padStart(6,'0');
     els.tipo.value = doc.tipo || 'Orçamento';
     els.data.value = doc.data || todayISO();
-    els.status.value = doc.status || 'Produção';
+    const originalStatus = doc.status || 'Aguardando aprovação';
+    if(originalStatus && !Array.from(els.status.options).some(option => option.value === originalStatus)){
+      els.status.add(new Option(`${originalStatus} (status anterior)`, originalStatus));
+    }
+    els.status.value = originalStatus;
     els.loja.value = doc.loja || 'Loja G1';
     els.prazoEntrega.value = doc.prazoEntrega || '';
     els.nome.value = doc.cliente?.nome || '';
@@ -1173,13 +1193,22 @@
     }
   });
 
-  document.getElementById('btnNovo').addEventListener('click', ()=>{
+  window.startNewDocument = function(type = window.publigrafDocumentType || 'Orçamento', reserveNumber = true){
     resetForm(false);
+    els.tipo.value = type;
+    renderItems();
+    if(type === 'Pedido'){
+      els.status.value = 'Enviar para produção';
+      if(reserveNumber) requestNewDocumentNumber();
+    }
+  };
+  document.getElementById('btnNovo').addEventListener('click', ()=>{
+    window.startNewDocument();
     showToast('Novo documento iniciado');
   });
 
   document.getElementById('btnSalvar').addEventListener('click', async ()=>{
-    if(pendingNumberRequest) await pendingNumberRequest;
+    if(pendingNumberRequest) await pendingNumberRequest.catch(()=>{});
     if(!currentDocNumber) await requestNewDocumentNumber();
     if(currentDocNumber) await doSave();
   });
@@ -1196,17 +1225,18 @@
       showToast(doc.tipo === 'Pedido' ? 'Pedido salvo' : 'Orçamento salvo');
       await refreshHistory();
       document.dispatchEvent(new Event('publigraf:documents-changed'));
-    }catch(error){ showToast(error.message || 'Não foi possível salvar no banco'); }
+      return true;
+    }catch(error){ showToast(error.message || 'Não foi possível salvar no banco'); return false; }
   }
 
   document.getElementById('btnDuplicar').addEventListener('click', async ()=>{
     currentDocId = null;
     els.tipo.value = 'Pedido';
-    els.status.value = 'Rascunho';
+    renderItems();
+    els.status.value = 'Enviar para produção';
     els.data.value = todayISO();
     const number = await requestNewDocumentNumber();
-    if(number){
-      await doSave();
+    if(number && await doSave()){
       showToast('Duplicado como pedido Nº ' + number);
     }
   });
@@ -1230,13 +1260,13 @@
       <div class="print-sheet">
         <header class="print-company">
           <div class="print-logo"><div class="print-logo-name"><span class="print-logo-blue">I</span><span class="print-logo-orange">P</span></div><small>INOVA PUBLIGRÁFICA</small></div>
-          <div class="print-company-data"><strong>Inova Publigráfica</strong><span>CNPJ: 54.879.080/0001-26</span><span>Telefone: (71) 4113-4648 · WhatsApp: (71) 98197-6834</span><span>Shopping Villas Boulevard · Loja 09 · Av. Praia de Itapoan, nº 1137</span><span>Vilas do Atlântico · Lauro de Freitas/BA · CEP 42707-650</span></div>
+          <div class="print-company-data"><strong>Inova Publigráfica</strong>${isOrder ? '<span>CNPJ: 54.879.080/0001-26</span>' : ''}<span>Telefone: (71) 4113-4648 · WhatsApp: (71) 98197-6834</span><span>Shopping Villas Boulevard · Loja 09 · Av. Praia de Itapoan, nº 1137</span><span>Vilas do Atlântico · Lauro de Freitas/BA · CEP 42707-650</span></div>
         </header>
         <div class="print-dash"></div>
         <section class="print-title"><h1>${isOrder?'COMPROVANTE DE PEDIDO':'ORÇAMENTO'}</h1><p>DOCUMENTO INTERNO — NÃO É DOCUMENTO FISCAL</p></section>
         <section class="print-metadata"><div><span>Nº</span><strong>${number}</strong></div><div><span>Data</span><strong>${formatDateBR(doc.data)}</strong></div><div><span>Status</span><strong>${escapeHtml(doc.status||'—')}</strong></div></section>
         <div class="print-dash"></div>
-        <section class="print-client"><strong>${escapeHtml(doc.cliente.nome||'Consumidor final')}</strong>${doc.cliente.doc?`<span>CPF/CNPJ: ${escapeHtml(doc.cliente.doc)}</span>`:''}${doc.cliente.telefone?`<span>Telefone: ${escapeHtml(doc.cliente.telefone)}</span>`:''}${doc.cliente.vendedor?`<span>Vendedor: ${escapeHtml(doc.cliente.vendedor)}</span>`:''}</section>
+        <section class="print-client"><strong>${escapeHtml(doc.cliente.nome||'Consumidor final')}</strong>${isOrder&&doc.cliente.doc?`<span>CPF/CNPJ: ${escapeHtml(doc.cliente.doc)}</span>`:''}${doc.cliente.telefone?`<span>Telefone: ${escapeHtml(doc.cliente.telefone)}</span>`:''}${doc.cliente.vendedor?`<span>Vendedor: ${escapeHtml(doc.cliente.vendedor)}</span>`:''}</section>
         <div class="print-dash"></div>
         <table class="print-items"><thead><tr><th>#</th><th>ITEM</th><th>QTD</th><th>VL. UNIT.</th><th>TOTAL</th></tr></thead><tbody>${itemRows||'<tr><td colspan="5">Nenhum item informado</td></tr>'}</tbody></table>
         <div class="print-dash"></div>
@@ -1377,7 +1407,7 @@
     const clients=clientResponse.dados.filter(c=>c.ativo), products=productResponse.dados.filter(p=>p.ativo);
     catalogView.innerHTML=`<div class="catalog-card"><div class="catalog-head"><h2>Novo pedido vendido</h2><button class="mini-btn" id="quickClient">Cadastro rápido de cliente</button></div>
       <form class="catalog-form" id="orderForm"><input type="hidden" name="loja_id" value="loja-g1"><div class="field"><label>Cliente</label><select name="cliente_id"><option value="">Consumidor final</option>${clients.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}</select></div>${catalogField('vendedor_id','Vendedor')}${catalogField('prazo_entrega','Prazo de entrega')}
-      <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('forma_pagamento','Forma de pagamento')}${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
+      <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Enviar para produção','Aguardando Liberação de Produção','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('forma_pagamento','Forma de pagamento')}${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
       <div class="field full"><label>Itens</label><div id="orderItems"></div><button class="mini-btn" type="button" id="addOrderItem">Adicionar item</button></div>
       ${catalogField('desconto_valor','Desconto (R$)','number',false,'min="0" step="0.01" value="0"')}${catalogField('desconto_percentual','Desconto (%)','number',false,'min="0" max="100" step="0.01" value="0"')}${catalogField('valor_pago','Valor pago','number',false,'min="0" step="0.01" value="0"')}${catalogField('observacoes','Observações','textarea',true)}
       <div class="field full"><strong id="orderTotals">Subtotal: R$ 0,00 · Total: R$ 0,00 · Saldo: R$ 0,00</strong></div><div class="field full"><button class="btn btn-primary">Salvar pedido</button></div></form></div>
@@ -1395,12 +1425,12 @@
   async function showLegacyDocuments(){const docs=await api('/api/documentos-antigos');catalogView.innerHTML=`<div class="catalog-card"><div class="catalog-head"><h2>Documentos antigos</h2></div><div class="catalog-list">${docs.length?docs.map(d=>`<div class="catalog-item"><div><strong>${escapeHtml(d.tipo||d.tipoDocumento||'Documento')} Nº ${d.number||d.numero||''}</strong><small>${escapeHtml(d.cliente?.nome||d.clienteNome||'')}</small></div></div>`).join(''):'<div class="history-empty">Nenhum documento antigo.</div>'}</div></div>`;}
 
   async function showProduction(){
-    const statuses=['Aprovado','Produção','Aguardando acabamento','Pronto','Entregue'];
+    const statuses=['Aprovado','Enviar para produção','Aguardando Liberação de Produção','Produção','Aguardando acabamento','Pronto','Entregue'];
     catalogView.innerHTML=`<div class="catalog-card full"><div class="catalog-head"><h2>Painel de produção</h2><select id="productionStatus"><option value="">Todos os status</option>${statuses.map(x=>`<option>${x}</option>`).join('')}</select></div><div id="productionList" class="catalog-list"></div></div>`;
     async function load(){const status=document.getElementById('productionStatus').value;const data=await api('/api/pedidos?status='+encodeURIComponent(status)+'&por_pagina=20');const today=todayISO(), orders=data.dados.filter(o=>statuses.includes(o.status));document.getElementById('productionList').innerHTML=orders.length?orders.map(o=>{const alert=o.prazo_entrega&&o.prazo_entrega<=today?(o.prazo_entrega===today?' · ENTREGA HOJE':' · ATRASADO'):'';return `<div class="catalog-item"><div><strong>Pedido Nº ${o.numero} · ${escapeHtml(o.status)}${alert}</strong><small>${escapeHtml(o.cliente_nome||'Sem cliente')} · Prazo: ${escapeHtml(o.prazo_entrega||'não informado')}</small></div><div class="catalog-actions"><button class="mini-btn" data-id="${o.id}" data-history>Histórico</button>${o.status!=='Entregue'?'<button class="mini-btn" data-id="'+o.id+'" data-next>Avançar status</button>':''}</div></div>`}).join(''):'<div class="history-empty">Nenhum pedido para produção.</div>';}
     document.getElementById('productionStatus').onchange=load;document.getElementById('productionList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const order=await api('/api/pedidos/'+b.dataset.id);if(b.dataset.history){alert(order.historico.map(h=>`${h.criado_em}: ${h.acao}${h.observacao?' - '+h.observacao:''}`).join('\n')||'Sem histórico.');return;}const i=statuses.indexOf(order.status);const next=statuses[Math.min(i+1,statuses.length-1)];await api(`/api/pedidos/${order.id}/status`,{method:'POST',body:JSON.stringify({status:next})});load()};await load();
   }
-    async function showDashboard(){catalogView.innerHTML=`<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div><div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;async function load(days){const content=document.getElementById('dashContent');content.className='dash-empty';content.textContent='Carregando dados reais...';try{let qs='',inicio='',fim='';if(days){const end=new Date(),start=new Date();start.setDate(end.getDate()-days+1);inicio=start.toISOString().slice(0,10);fim=end.toISOString().slice(0,10);qs=`?inicio=${inicio}&fim=${fim}`}else{inicio=document.getElementById('dashStart').value;fim=document.getElementById('dashEnd').value;qs=`?inicio=${inicio}&fim=${fim}`}window.publigrafDashboardPeriod={inicio,fim};const root=await api('/api/dashboard'+qs),statusCounts=Object.fromEntries((root.por_status||[]).map(item=>[item.status,Number(item.total)||0]));const cards=[['Arte-Final',statusCounts['Arte-Final']||0],['Produção',statusCounts['Produção']||0],['Parcialmente Entregue',statusCounts['Parcialmente Entregue']||0],['Disponível para Retirada',statusCounts['Disponível para Retirada']||0],['Entregue',statusCounts['Entregue']||0],['Vendas',root.vendas_mes],['Recebido',root.recebido_mes],['Saldo',root.saldo_a_receber]].filter(x=>x[1]!==undefined), sales=root.vendas_por_dia||[],dailyGoal=1000,dailySales=Number((sales.find(x=>x.data===todayISO())||{}).total)||0,max=Math.max(dailyGoal,...sales.map(x=>Number(x.total)||0));content.className='';content.innerHTML=`<div class="dash-grid">${cards.map(x=>`<div class="dash-card"><b>${x[0]}</b><strong>${['Vendas','Recebido','Saldo'].includes(x[0])?fmt(x[1]):x[1]}</strong></div>`).join('')}</div><div class="dash-chart"><div class="dash-chart-head"><h2>Vendas por dia</h2><span class="daily-goal-value">${fmt(dailySales)} de ${fmt(dailyGoal)}</span></div><div class="daily-goal"><div><strong>Meta diária</strong><span>Progresso das vendas de hoje</span></div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de vendas" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${sales.length?`<div class="dash-bars">${sales.map(x=>`<div class="dash-bar" style="height:${Math.max(4,(Number(x.total)||0)/max*100)}%" title="${x.data}: ${fmt(x.total)}"><span>${x.data.slice(8)}</span></div>`).join('')}</div>`:'<div class="dash-empty">Ainda não há vendas no período selecionado.</div>'}</div><div class="catalog-view"><div class="catalog-card"><h2>Pedidos por status</h2><div class="catalog-list">${(root.por_status||[]).map(x=>`<div class="catalog-item"><strong>${escapeHtml(x.status)}</strong><span>${x.total}</span></div>`).join('')||'<div class="dash-empty">Sem pedidos no período.</div>'}</div></div><div class="catalog-card"><h2>Produtos mais vendidos</h2><div class="catalog-list">${(root.produtos_mais_vendidos||[]).map(x=>`<div class="catalog-item"><strong>${escapeHtml(x.descricao)}</strong><span>${x.quantidade}</span></div>`).join('')||'<div class="dash-empty">Sem produtos vendidos no período.</div>'}</div></div></div>`}catch{content.className='dash-empty';content.textContent='Não foi possível carregar o dashboard. Verifique o login e o servidor.'}}catalogView.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>load(Number(b.dataset.period)));document.getElementById('dashApply').onclick=()=>load();await load(1);}
+    async function showDashboard(){if(window.showRequestedDashboard)return window.showRequestedDashboard();catalogView.innerHTML=`<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div><div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;async function load(days){const content=document.getElementById('dashContent');content.className='dash-empty';content.textContent='Carregando dados reais...';try{let qs='',inicio='',fim='';if(days){const end=new Date(),start=new Date();start.setDate(end.getDate()-days+1);inicio=start.toISOString().slice(0,10);fim=end.toISOString().slice(0,10);qs=`?inicio=${inicio}&fim=${fim}`}else{inicio=document.getElementById('dashStart').value;fim=document.getElementById('dashEnd').value;qs=`?inicio=${inicio}&fim=${fim}`}window.publigrafDashboardPeriod={inicio,fim};const root=await api('/api/dashboard'+qs),statusCounts=Object.fromEntries((root.por_status||[]).map(item=>[item.status,Number(item.total)||0]));const cards=[['Arte-Final',statusCounts['Arte-Final']||0],['Produção',statusCounts['Produção']||0],['Parcialmente Entregue',statusCounts['Parcialmente Entregue']||0],['Disponível para Retirada',statusCounts['Disponível para Retirada']||0],['Entregue',statusCounts['Entregue']||0],['Vendas',root.vendas_mes],['Recebido',root.recebido_mes],['Saldo',root.saldo_a_receber]].filter(x=>x[1]!==undefined), sales=root.vendas_por_dia||[],dailyGoal=1000,dailySales=Number((sales.find(x=>x.data===todayISO())||{}).total)||0,max=Math.max(dailyGoal,...sales.map(x=>Number(x.total)||0));content.className='';content.innerHTML=`<div class="dash-grid">${cards.map(x=>`<div class="dash-card"><b>${x[0]}</b><strong>${['Vendas','Recebido','Saldo'].includes(x[0])?fmt(x[1]):x[1]}</strong></div>`).join('')}</div><div class="dash-chart"><div class="dash-chart-head"><h2>Vendas por dia</h2><span class="daily-goal-value">${fmt(dailySales)} de ${fmt(dailyGoal)}</span></div><div class="daily-goal"><div><strong>Meta diária</strong><span>Progresso das vendas de hoje</span></div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de vendas" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${sales.length?`<div class="dash-bars">${sales.map(x=>`<div class="dash-bar" style="height:${Math.max(4,(Number(x.total)||0)/max*100)}%" title="${x.data}: ${fmt(x.total)}"><span>${x.data.slice(8)}</span></div>`).join('')}</div>`:'<div class="dash-empty">Ainda não há vendas no período selecionado.</div>'}</div><div class="catalog-view"><div class="catalog-card"><h2>Pedidos por status</h2><div class="catalog-list">${(root.por_status||[]).map(x=>`<div class="catalog-item"><strong>${escapeHtml(x.status)}</strong><span>${x.total}</span></div>`).join('')||'<div class="dash-empty">Sem pedidos no período.</div>'}</div></div><div class="catalog-card"><h2>Produtos mais vendidos</h2><div class="catalog-list">${(root.produtos_mais_vendidos||[]).map(x=>`<div class="catalog-item"><strong>${escapeHtml(x.descricao)}</strong><span>${x.quantidade}</span></div>`).join('')||'<div class="dash-empty">Sem produtos vendidos no período.</div>'}</div></div></div>`}catch{content.className='dash-empty';content.textContent='Não foi possível carregar o dashboard. Verifique o login e o servidor.'}}catalogView.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>load(Number(b.dataset.period)));document.getElementById('dashApply').onclick=()=>load();await load(1);}
 
   document.querySelectorAll('.tab').forEach(tab=>{
     tab.addEventListener('click', async ()=>{
@@ -1427,6 +1457,7 @@
 })();
 </script>
 
+<script src="assets/js/requested-dashboard.js"></script>
 <script src="assets/js/app.js"></script>
 <script src="assets/js/navigation.js"></script>
 <script src="assets/js/document-summary.js"></script>
@@ -1440,9 +1471,8 @@
 <script src="assets/js/order-control-info.js"></script>
 <script src="assets/js/vendor-document-lock.js"></script>
 <script src="assets/js/payment-entries.js"></script>
-<script src="assets/js/quick-sales.js?v=20260806-2"></script>
+<script src="assets/js/quick-sales.js?v=20260927-1"></script>
 <script src="assets/js/quick-sales-dashboard.js"></script>
-<script src="assets/js/dashboard-balances.js"></script>
 <script src="assets/js/product-autocomplete.js"></script>
 <script src="assets/js/document-pages.js"></script>
 <script src="assets/js/dashboard-goal.js"></script>
