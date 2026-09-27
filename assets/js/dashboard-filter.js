@@ -4,7 +4,7 @@
   let selected='';
   const previousFetch=window.fetch;
   window.fetch=function(url,options){
-    const dashboard=String(url).includes('/api/dashboard');
+    const dashboard=new URL(String(url),window.location.origin).pathname==='/api/dashboard';
     if(selected&&dashboard){const target=new URL(String(url),window.location.origin);target.searchParams.set('status',selected);url=target.pathname+target.search}
     const request=previousFetch.call(this,url,options);
     if(dashboard)request.then(response=>response.ok&&response.clone().json().then(data=>{window.publigrafDashboardData=data;document.dispatchEvent(new CustomEvent('publigraf:dashboard-data'))})).catch(()=>{});
