@@ -1,6 +1,6 @@
 /* Tela resumida de pedido: status, entregas por item e pagamentos sem abrir o formulário completo. */
 (function () {
-  const statusOptions = ['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
+  const statusOptions = ['Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
   const deliveryOptions = ['Pendente', 'Disponível para Retirada', 'Entregue'];
   const paymentOptions = ['PIX', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Transferência', 'Boleto', 'Outro'];
   let current = null;
