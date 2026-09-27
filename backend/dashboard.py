@@ -52,7 +52,7 @@ class DashboardService:
             quick_where.append("loja = ?")
             quick_args.append(loja)
         if user["perfil"] == "vendedor":
-            quick_where.append("usuario_id = ?")
+            quick_where.append("COALESCE(vendedor_id, usuario_id) = ?")
             quick_args.append(user["id"])
         quick_where.insert(0, "cancelado_em IS NULL")
         quick_sql_where = " WHERE " + " AND ".join(quick_where)
@@ -69,7 +69,7 @@ class DashboardService:
                 (today,),
             ).fetchall()
             quick_sales = connection.execute(
-                "SELECT descricao, valor_vendido, valor_pago, vendedor, data_venda "
+                "SELECT descricao, valor_vendido, valor_pago, vendedor, cliente_nome, data_venda "
                 "FROM vendas_rapidas" + quick_sql_where + " ORDER BY data_venda DESC, criado_em DESC LIMIT 20",
                 quick_args,
             ).fetchall()
@@ -166,7 +166,7 @@ class DashboardService:
     def _empty_result():
         return {
             "pedidos_abertos": 0, "em_producao": 0, "prontos": 0, "atrasados": 0,
-            "pedidos_inova": 0,
+            "pedidos_inova": 0, "pedidos_total": 0,
             "orcamentos_aprovacao": 0, "valor_orcamentos_aprovacao": 0.0,
             "enviar_producao": 0,
             "vendas_dia": 0.0, "vendas_mes": 0.0, "recebido_mes": 0.0,
@@ -183,6 +183,7 @@ class DashboardService:
         saldo = self._number(order.get("saldo"))
         paid = self._number(order.get("valor_pago"))
         day = str(order.get("data_pedido") or "")
+        result["pedidos_total"] += 1
         status_count[status] += 1
         if status not in {"Entregue", "Entregue", "Cancelado"}:
             result["pedidos_abertos"] += 1
