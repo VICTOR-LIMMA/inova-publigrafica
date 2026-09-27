@@ -1,6 +1,6 @@
 /* Filtro de status do dashboard para pedidos salvos na tela Orçamento / Pedido. */
 (function(){
-  const statuses=['','Produção','Parcialmente Entregue','Disponível para Retirada','Entregue','Arte-Final'];
+  const statuses=['','Enviar para produção','Aguardando Liberação de Produção','Produção','Parcialmente Entregue','Disponível para Retirada','Entregue','Arte-Final'];
   let selected='';
   const previousFetch=window.fetch;
   window.fetch=function(url,options){
