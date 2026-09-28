@@ -21,18 +21,23 @@ class SequenceService:
         self._validate_type(sequence_type)
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT proximo_numero FROM sequencias WHERE tipo = ?", (sequence_type,)
-            ).fetchone()
-            if row is None:
-                raise RuntimeError("Sequência não inicializada.")
-            number = row["proximo_numero"]
-            if number > MAX_NUMBER:
-                raise ValidationError("A sequência atingiu o limite de seis dígitos.")
-            connection.execute(
-                "UPDATE sequencias SET proximo_numero = ? WHERE tipo = ?", (number + 1, sequence_type)
-            )
-        return {"tipo": sequence_type, "numero": f"{number:06d}"}
+            number = self.allocate(connection, sequence_type)
+        return {"tipo": sequence_type, "numero": number}
+
+    def allocate(self, connection: sqlite3.Connection, sequence_type: str) -> str:
+        """Reserva o número dentro da transação do chamador (inclusive no PostgreSQL)."""
+        self._validate_type(sequence_type)
+        updated = connection.execute(
+            "UPDATE sequencias SET proximo_numero = proximo_numero + 1 "
+            "WHERE tipo = ? AND proximo_numero <= ?",
+            (sequence_type, MAX_NUMBER),
+        )
+        if updated.rowcount != 1:
+            raise ValidationError("A sequência atingiu o limite de seis dígitos.")
+        number = connection.execute(
+            "SELECT proximo_numero - 1 AS numero FROM sequencias WHERE tipo = ?", (sequence_type,)
+        ).fetchone()["numero"]
+        return f"{number:06d}"
 
     def register_existing(self, connection: sqlite3.Connection, sequence_type: str, number: int) -> None:
         """Mantém a sequência à frente de dados legados salvos pelo frontend."""

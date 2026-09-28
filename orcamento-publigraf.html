@@ -769,9 +769,9 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
             Salvar
           </button>
-          <button class="btn btn-ink" id="btnDuplicar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
-            Duplicar como pedido
+          <button class="btn btn-ink" id="btnDuplicar" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+            Converter em pedido
           </button>
           <button class="btn" id="btnPDF">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
@@ -1044,6 +1044,7 @@
     els.data.value = todayISO();
     currentDocId = null;
     currentCreator = null;
+    document.getElementById('btnDuplicar').disabled = true;
     document.getElementById('documentView').dataset.editing = 'false';
     renderItems();
     if(!keepNumber){
@@ -1091,6 +1092,7 @@
     pendingNumberRequest = null;
     currentDocId = doc.id;
     currentCreator = doc.criadoPor || null;
+    document.getElementById('btnDuplicar').disabled = doc.tipo !== 'Orçamento';
     document.getElementById('documentView').dataset.editing = 'true';
     currentDocNumber = doc.number;
     els.docNum.textContent = 'Nº ' + String(doc.number).padStart(6,'0');
@@ -1142,7 +1144,7 @@
         return;
       }
         els.historyList.innerHTML = visibleDocs.map(d => `
-          <div class="history-item" data-num="${d.number}">
+          <div class="history-item" data-num="${d.number}" data-id="${escapeHtml(d.id)}">
             <div class="hist-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
             </div>
@@ -1177,7 +1179,7 @@
     const del = e.target.closest('.hist-del');
     if(del){
       e.stopPropagation();
-      const doc = docsCache.find(d=>String(d.number)===String(del.dataset.num));
+      const doc = docsCache.find(d=>d.id===del.dataset.id);
       if(!doc) return;
       try{
         await api('/api/documentos/'+encodeURIComponent(doc.id), {method:'DELETE'});
@@ -1188,7 +1190,7 @@
     }
     const item = e.target.closest('.history-item');
     if(item){
-      const doc = docsCache.find(d=>String(d.number)===String(item.dataset.num));
+      const doc = docsCache.find(d=>d.id===item.dataset.id);
       if(doc) loadDoc(doc);
     }
   });
@@ -1221,7 +1223,11 @@
     }
     const doc = collectDoc();
     try{
-      await api('/api/documentos', {method:'POST', body:JSON.stringify(doc)});
+      const saved = await api('/api/documentos', {method:'POST', body:JSON.stringify(doc)});
+      currentDocId = saved.id;
+      currentCreator = saved.criadoPor || null;
+      document.getElementById('documentView').dataset.editing = 'true';
+      document.getElementById('btnDuplicar').disabled = saved.tipo !== 'Orçamento';
       showToast(doc.tipo === 'Pedido' ? 'Pedido salvo' : 'Orçamento salvo');
       await refreshHistory();
       document.dispatchEvent(new Event('publigraf:documents-changed'));
@@ -1229,15 +1235,45 @@
     }catch(error){ showToast(error.message || 'Não foi possível salvar no banco'); return false; }
   }
 
+  async function askConversionDeadline(){
+    let dialog = document.getElementById('convertBudgetDialog');
+    if(!dialog){
+      dialog = document.createElement('dialog');
+      dialog.id = 'convertBudgetDialog';
+      dialog.className = 'quick-client-dialog';
+      dialog.innerHTML = `<form method="dialog"><h2>Converter em pedido</h2><p>O orçamento sairá da lista de orçamentos. Informe o prazo de entrega do pedido.</p><label class="quick-client-name">Data de entrega<input type="date" name="prazo" required></label><div class="quick-client-actions"><button type="submit" class="btn btn-ghost" value="cancelar" formnovalidate>Cancelar</button><button type="submit" class="btn btn-primary" value="confirmar">Converter</button></div></form>`;
+      document.body.appendChild(dialog);
+    }
+    const input = dialog.querySelector('input[name="prazo"]');
+    input.value = els.prazoEntrega.value || '';
+    dialog.returnValue = '';
+    return new Promise(resolve=>{
+      dialog.addEventListener('close', ()=>resolve(dialog.returnValue === 'confirmar' ? input.value : ''), {once:true});
+      dialog.showModal();
+    });
+  }
+
   document.getElementById('btnDuplicar').addEventListener('click', async ()=>{
-    currentDocId = null;
-    els.tipo.value = 'Pedido';
-    renderItems();
-    els.status.value = 'Enviar para produção';
-    els.data.value = todayISO();
-    const number = await requestNewDocumentNumber();
-    if(number && await doSave()){
-      showToast('Duplicado como pedido Nº ' + number);
+    if(!currentDocId || els.tipo.value !== 'Orçamento') return;
+    const deadline = await askConversionDeadline();
+    if(!deadline) return;
+    const button = document.getElementById('btnDuplicar');
+    button.disabled = true;
+    const doc = collectDoc();
+    doc.tipo = 'Pedido';
+    doc.status = 'Enviar para produção';
+    doc.data = todayISO();
+    doc.prazoEntrega = deadline;
+    try{
+      const order = await api('/api/documentos/' + encodeURIComponent(currentDocId) + '/converter-pedido', {method:'POST', body:JSON.stringify(doc)});
+      window.openDocumentPage?.('Pedido', {reserveNumber:false});
+      loadDoc(order);
+      await refreshHistory();
+      document.dispatchEvent(new Event('publigraf:documents-changed'));
+      showToast('Convertido em pedido Nº ' + order.number);
+    }catch(error){
+      button.disabled = false;
+      showToast(error.message || 'Não foi possível converter este orçamento');
     }
   });
 

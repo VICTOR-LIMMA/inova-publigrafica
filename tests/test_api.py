@@ -409,6 +409,57 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual({item['status'] for item in details['itens']}, {'Aprovado', 'Aguardando aprovação'})
         self.assertEqual({item['data'] for item in details['itens']}, {today, previous_day})
 
+    def test_converter_orcamento_move_o_mesmo_registro_para_pedidos(self):
+        today = date.today().isoformat()
+        budget = self.document('orcamento-para-converter')
+        budget.update({
+            'numero': '000010', 'tipo': 'Orçamento', 'data': today,
+            'status': 'Aprovado', 'total': 100,
+            'cliente': {'nome': 'Cliente da conversão'},
+            'items': [{'desc': 'Banner', 'qtd': 1, 'valor': 100}],
+        })
+        self.request('/api/documentos', 'POST', budget)
+        before = self.request('/api/dashboard')[1]
+        self.assertEqual((before['orcamentos_total'], before['valor_orcamentos_total']), (1, 100))
+
+        order = dict(budget, tipo='Pedido', total=140, status='Enviar para produção',
+                     prazoEntrega=(date.today() + timedelta(days=3)).isoformat(),
+                     items=[{'desc': 'Banner', 'qtd': 1, 'valor': 140}])
+        _, converted = self.request('/api/documentos/orcamento-para-converter/converter-pedido', 'POST', order)
+        self.assertEqual((converted['id'], converted['number'], converted['orcamentoOrigemNumero']),
+                         ('orcamento-para-converter', '000001', '000010'))
+        self.assertEqual((converted['tipo'], converted['status'], converted['total']),
+                         ('Pedido', 'Enviar para produção', 140))
+        _, documents = self.request('/api/documentos')
+        self.assertEqual(len(documents), 1)
+        self.assertEqual(documents[0]['tipo'], 'Pedido')
+        dashboard = self.request('/api/dashboard')[1]
+        self.assertEqual((dashboard['orcamentos_total'], dashboard['valor_orcamentos_total']), (0, 0))
+        self.assertEqual((dashboard['pedidos_total'], dashboard['total_vendido']), (1, 140))
+        _, budgets = self.request('/api/dashboard/detalhes?tipo=orcamentos')
+        _, orders = self.request('/api/dashboard/detalhes?tipo=vendas')
+        self.assertEqual(budgets['itens'], [])
+        self.assertEqual([item['id'] for item in orders['itens']], ['orcamento-para-converter'])
+
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos/orcamento-para-converter/converter-pedido', 'POST', order)
+        self.assertEqual(error.exception.code, 400)
+        _, next_order = self.request('/api/sequencias/pedido/proximo', 'POST', {})
+        self.assertEqual(next_order['numero'], '000002')
+
+    def test_conversao_sem_prazo_preserva_orcamento_e_numero_de_pedido(self):
+        budget = self.document('orcamento-sem-prazo')
+        budget.update({'tipo': 'Orçamento', 'data': date.today().isoformat(), 'total': 95})
+        self.request('/api/documentos', 'POST', budget)
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos/orcamento-sem-prazo/converter-pedido', 'POST',
+                         dict(budget, tipo='Pedido', prazoEntrega=''))
+        self.assertEqual(error.exception.code, 400)
+        _, documents = self.request('/api/documentos')
+        self.assertEqual((len(documents), documents[0]['tipo']), (1, 'Orçamento'))
+        _, next_order = self.request('/api/sequencias/pedido/proximo', 'POST', {})
+        self.assertEqual(next_order['numero'], '000001')
+
     def test_venda_rapida_vincula_atendimento_e_identifica_cliente(self):
         _, attendant = self.request('/api/usuarios', 'POST', {
             'nome': 'Atendimento Ana', 'login': 'ana', 'senha': 'senha-segura',

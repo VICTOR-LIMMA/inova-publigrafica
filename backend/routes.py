@@ -131,6 +131,8 @@ class ApiRoutes:
                 raise ApiError(403, "autorizacao_negada", "Credenciais de administrador inválidas.")
             self.records.delete("documento", parts[2])
             return 200, {"ok": True}
+        if parts[1] == "documentos" and method == "POST" and len(parts) == 4 and parts[3] == "converter-pedido":
+            return 200, self.records.convert_budget_to_order(parts[2], payload, user)
 
         category = self.COLLECTIONS.get(parts[1])
         if category is None:
