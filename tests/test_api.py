@@ -372,16 +372,42 @@ class ApiTestCase(unittest.TestCase):
         })
         period = f'inicio={today}&fim={today}'
         _, dashboard = self.request(f'/api/dashboard?{period}')
+        self.assertEqual((dashboard['orcamentos_total'], dashboard['valor_orcamentos_total']), (2, 140))
         self.assertEqual((dashboard['orcamentos_aprovacao'], dashboard['valor_orcamentos_aprovacao']), (1, 90))
         self.assertEqual((dashboard['pedidos_total'], dashboard['enviar_producao']), (1, 1))
         self.assertEqual((dashboard['vendas_rapidas_total'], dashboard['total_vendido'],
                           dashboard['pago_total'], dashboard['valores_a_receber']), (20, 120, 60, 60))
         _, budget_details = self.request(f'/api/dashboard/detalhes?tipo=orcamentos_aprovacao&{period}')
         self.assertEqual([item['id'] for item in budget_details['itens']], ['orcamento-pendente'])
+        _, all_budgets = self.request(f'/api/dashboard/detalhes?tipo=orcamentos&{period}')
+        self.assertEqual({item['id'] for item in all_budgets['itens']}, {'orcamento-pendente', 'orcamento-aprovado'})
+        self.assertEqual(sum(item['total'] for item in all_budgets['itens']), dashboard['valor_orcamentos_total'])
         _, send_details = self.request(f'/api/dashboard/detalhes?tipo=enviar_producao&{period}')
         self.assertEqual([item['id'] for item in send_details['itens']], ['pedido-enviar-producao'])
         _, paid_details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
         self.assertEqual(len(paid_details['itens']), 2)
+
+    def test_dashboard_mostra_carteira_de_orcamentos_inteira_mesmo_filtrando_hoje(self):
+        today = date.today().isoformat()
+        previous_day = (date.today() - timedelta(days=1)).isoformat()
+        for index in range(10):
+            budget = self.document(f'orcamento-carteira-{index}')
+            budget.update({
+                'numero': f'{index + 1:06d}', 'tipo': 'Orçamento',
+                'data': today if index < 5 else previous_day,
+                'status': 'Aguardando aprovação' if index % 2 == 0 else 'Aprovado',
+                'total': 100, 'cliente': {'nome': f'Cliente {index + 1}'},
+            })
+            self.request('/api/documentos', 'POST', budget)
+        period = f'inicio={today}&fim={today}'
+        _, dashboard = self.request(f'/api/dashboard?{period}')
+        self.assertEqual((dashboard['orcamentos_total'], dashboard['valor_orcamentos_total']), (10, 1000))
+        self.assertEqual(dashboard['total_vendido'], 0)
+        _, details = self.request(f'/api/dashboard/detalhes?tipo=orcamentos&{period}')
+        self.assertEqual(len(details['itens']), dashboard['orcamentos_total'])
+        self.assertEqual(sum(item['total'] for item in details['itens']), dashboard['valor_orcamentos_total'])
+        self.assertEqual({item['status'] for item in details['itens']}, {'Aprovado', 'Aguardando aprovação'})
+        self.assertEqual({item['data'] for item in details['itens']}, {today, previous_day})
 
     def test_venda_rapida_vincula_atendimento_e_identifica_cliente(self):
         _, attendant = self.request('/api/usuarios', 'POST', {

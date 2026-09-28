@@ -13,7 +13,7 @@ FINAL_STATUSES = {"Entregue", "Entregue", "Cancelado"}
 DETAIL_TYPES = {
     "abertos", "em_producao", "prontos", "atrasados", "inova", "vendas",
     "recebido", "receber", "vendas_rapidas", "saldo_total",
-    "orcamentos_aprovacao", "enviar_producao",
+    "orcamentos", "orcamentos_aprovacao", "enviar_producao",
     "status_arte_final", "status_producao", "status_parcialmente_entregue",
     "status_disponivel_retirada", "status_entregue",
 }
@@ -72,7 +72,9 @@ class DashboardDetailsService:
             quick = [item for item in quick if (item.get("vendedor_id") or item.get("criador_id")) == user["id"]]
 
         in_period = lambda item: self._in_period(item["data"], start, end)
-        if detail_type == "orcamentos_aprovacao":
+        if detail_type == "orcamentos":
+            items = budgets  # O cartão de orçamentos reúne todas as datas e todos os status.
+        elif detail_type == "orcamentos_aprovacao":
             items = [item for item in budgets if in_period(item) and item["status"] == "Aguardando aprovação"]
         elif detail_type == "enviar_producao":
             items = [item for item in orders if in_period(item) and item["status"] == "Enviar para produção"]
@@ -101,7 +103,10 @@ class DashboardDetailsService:
         else:  # saldo_total
             items = [item for item in orders if in_period(item)] + [item for item in quick if in_period(item)]
 
-        items.sort(key=lambda item: (item.get("prazo_entrega") or "9999-12-31", item["data"], str(item.get("numero") or "")))
+        if detail_type == "orcamentos":
+            items.sort(key=lambda item: (item["data"], str(item.get("numero") or "")), reverse=True)
+        else:
+            items.sort(key=lambda item: (item.get("prazo_entrega") or "9999-12-31", item["data"], str(item.get("numero") or "")))
         return {"tipo": detail_type, "itens": items}
 
     @staticmethod

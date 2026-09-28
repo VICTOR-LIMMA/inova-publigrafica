@@ -26,8 +26,11 @@
         if (!response.ok) throw new Error();
         const root = await response.json();
         const statusCounts = Object.fromEntries((root.por_status || []).map(item => [item.status, Number(item.total) || 0]));
+        const budgetCount = Number(root.orcamentos_total) || 0;
         const statusCards = [
-          card('Orçamentos em aprovação', Number(root.orcamentos_aprovacao) || 0, money(root.valor_orcamentos_aprovacao)),
+          root.valor_orcamentos_total === undefined
+            ? card('Orçamentos', budgetCount, 'todas as datas')
+            : card('Orçamentos', money(root.valor_orcamentos_total), `${budgetCount} ${budgetCount === 1 ? 'orçamento' : 'orçamentos'} · todas as datas`),
           card('Pedidos', Number(root.pedidos_total) || 0),
           card('Enviar para Produção', Number(root.enviar_producao) || 0),
           ...['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'].map(status => card(status, statusCounts[status] || 0)),

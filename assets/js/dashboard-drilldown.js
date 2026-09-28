@@ -1,7 +1,7 @@
 /* Torna os indicadores do dashboard clicáveis e mostra os lançamentos que formam cada valor. */
 (function () {
   const mapping = {
-    'Orçamentos em aprovação': 'orcamentos_aprovacao',
+    'Orçamentos': 'orcamentos',
     'Pedidos': 'vendas',
     'Enviar para Produção': 'enviar_producao',
     'Arte-Final': 'status_arte_final',
@@ -66,7 +66,7 @@
     }
     document.querySelectorAll('.dash-card-clickable.is-selected').forEach(card => card.classList.remove('is-selected'));
     document.querySelector(`.dash-card[data-dashboard-detail="${CSS.escape(type)}"]`)?.classList.add('is-selected');
-    section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>Pedidos e lançamentos que compõem este indicador.</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
+    section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${type === 'orcamentos' ? 'Todos os orçamentos salvos, de qualquer data.' : 'Pedidos e lançamentos que compõem este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
     section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
       const query = new URLSearchParams(dashboardQuery);
@@ -74,7 +74,7 @@
       const response = await fetch(`/api/dashboard/detalhes?${query.toString()}`);
       if (!response.ok) throw new Error();
       const data = await response.json();
-      section.innerHTML = renderDetails(title, data.itens || []);
+      section.innerHTML = renderDetails(title, data.itens || [], type);
       section.querySelector('#closeMetricDetails').onclick = () => {
         section.remove();
         document.querySelectorAll('.dash-card-clickable.is-selected').forEach(card => card.classList.remove('is-selected'));
@@ -108,7 +108,7 @@
     }
   }
 
-  function renderDetails(title, items) {
+  function renderDetails(title, items, type) {
     const rows = items.map(item => {
       const action = item.origem === 'orcamento'
         ? `<button type="button" class="mini-btn" data-open-budget-document="${escapeHtml(item.id)}">Abrir orçamento</button>`
@@ -120,7 +120,10 @@
       const documentName = item.origem === 'orcamento' ? 'Orçamento' : 'Pedido';
       return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Data: ${dateBR(item.data)}</span>${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(item.total)}</strong>${Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>` : Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : ''}</div>${action}</div>`;
     }).join('');
-    return `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${items.length ? `${items.length} ${items.length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados'}.` : 'Nenhum lançamento encontrado para este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div>${items.length ? `<div class="metric-detail-list">${rows}</div>` : '<div class="empty-state">Não há itens para listar com o filtro atual.</div>'}`;
+    const summary = type === 'orcamentos'
+      ? `${items.length} ${items.length === 1 ? 'orçamento' : 'orçamentos'} · ${money(items.reduce((total, item) => total + Number(item.total || 0), 0))} · todas as datas`
+      : items.length ? `${items.length} ${items.length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados'}.` : 'Nenhum lançamento encontrado para este indicador.';
+    return `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${summary}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div>${items.length ? `<div class="metric-detail-list">${rows}</div>` : '<div class="empty-state">Não há itens para listar com o filtro atual.</div>'}`;
   }
 
   const observer = new MutationObserver(() => setTimeout(metricCards, 0));

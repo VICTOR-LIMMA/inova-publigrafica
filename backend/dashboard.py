@@ -106,6 +106,10 @@ class DashboardService:
                 continue
             document_date = str(document.get("data") or "")
             if document.get("tipo") == "Orçamento":
+                # A carteira de orçamentos cobre todas as datas e todos os status.
+                # O filtro de período do dashboard continua valendo para as vendas.
+                result["orcamentos_total"] += 1
+                result["valor_orcamentos_total"] += self._number(document.get("total"))
                 if (document.get("status") == "Aguardando aprovação"
                     and (not inicio or document_date >= inicio)
                     and (not fim or document_date <= fim)):
@@ -158,7 +162,7 @@ class DashboardService:
             {"data": day, "total": total} for day, total in sorted(sales_by_day.items())
         ]
         if user["perfil"] == "producao":
-            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "saldo_total", "total_vendido", "pago_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido", "valor_orcamentos_aprovacao"):
+            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "saldo_total", "total_vendido", "pago_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido", "valor_orcamentos_aprovacao", "valor_orcamentos_total"):
                 result.pop(field, None)
         return result
 
@@ -168,6 +172,7 @@ class DashboardService:
             "pedidos_abertos": 0, "em_producao": 0, "prontos": 0, "atrasados": 0,
             "pedidos_inova": 0, "pedidos_total": 0,
             "orcamentos_aprovacao": 0, "valor_orcamentos_aprovacao": 0.0,
+            "orcamentos_total": 0, "valor_orcamentos_total": 0.0,
             "enviar_producao": 0,
             "vendas_dia": 0.0, "vendas_mes": 0.0, "recebido_mes": 0.0,
             "saldo_a_receber": 0.0, "por_status": [], "por_loja": [],
