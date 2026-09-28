@@ -28,11 +28,16 @@ class DashboardService:
         if user["perfil"] == "vendedor":
             vendedor = user["id"]
 
-        where, args = [], []
-        for field, value in (("loja_id", loja), ("vendedor_id", vendedor), ("status", status_filter)):
+        scope_where, scope_args = [], []
+        for field, value in (("loja_id", loja), ("vendedor_id", vendedor)):
             if value:
-                where.append(field + " = ?")
-                args.append(value)
+                scope_where.append(field + " = ?")
+                scope_args.append(value)
+        scope_sql_where = " WHERE " + " AND ".join(scope_where) if scope_where else ""
+        where, args = list(scope_where), list(scope_args)
+        if status_filter:
+            where.append("status = ?")
+            args.append(status_filter)
         if inicio:
             where.append("data_pedido >= ?")
             args.append(inicio)
@@ -41,26 +46,31 @@ class DashboardService:
             args.append(fim)
         sql_where = " WHERE " + " AND ".join(where) if where else ""
 
-        quick_where, quick_args = [], []
+        quick_scope_where, quick_scope_args = ["cancelado_em IS NULL"], []
+        if loja:
+            quick_scope_where.append("loja = ?")
+            quick_scope_args.append(loja)
+        if user["perfil"] == "vendedor":
+            quick_scope_where.append("COALESCE(vendedor_id, usuario_id) = ?")
+            quick_scope_args.append(user["id"])
+        quick_scope_sql_where = " WHERE " + " AND ".join(quick_scope_where)
+        quick_where, quick_args = list(quick_scope_where), list(quick_scope_args)
         if inicio:
             quick_where.append("data_venda >= ?")
             quick_args.append(inicio)
         if fim:
             quick_where.append("data_venda <= ?")
             quick_args.append(fim)
-        if loja:
-            quick_where.append("loja = ?")
-            quick_args.append(loja)
-        if user["perfil"] == "vendedor":
-            quick_where.append("COALESCE(vendedor_id, usuario_id) = ?")
-            quick_args.append(user["id"])
-        quick_where.insert(0, "cancelado_em IS NULL")
         quick_sql_where = " WHERE " + " AND ".join(quick_where)
 
         with database_connection(self.path) as connection:
             rows = connection.execute(
                 "SELECT * FROM pedidos" + sql_where + " ORDER BY criado_em DESC", args
             ).fetchall()
+            pending_orders = connection.execute(
+                "SELECT COALESCE(SUM(CASE WHEN saldo > 0 THEN saldo ELSE 0 END), 0) AS total "
+                "FROM pedidos" + scope_sql_where, scope_args,
+            ).fetchone()
             legacy_rows = connection.execute(
                 "SELECT numero, dados_json, atualizado_em FROM registros WHERE categoria = 'documento'"
             ).fetchall()
@@ -78,6 +88,11 @@ class DashboardService:
                 "FROM vendas_rapidas" + quick_sql_where,
                 quick_args,
             ).fetchone()
+            pending_quick_sales = connection.execute(
+                "SELECT COALESCE(SUM(CASE WHEN valor_vendido > valor_pago "
+                "THEN valor_vendido - valor_pago ELSE 0 END), 0) AS total "
+                "FROM vendas_rapidas" + quick_scope_sql_where, quick_scope_args,
+            ).fetchone()
             quick_by_day = connection.execute(
                 "SELECT data_venda, COALESCE(SUM(valor_pago), 0) AS total FROM vendas_rapidas"
                 + quick_sql_where + " GROUP BY data_venda",
@@ -85,6 +100,9 @@ class DashboardService:
             ).fetchall()
 
         result = self._empty_result()
+        result["valores_a_receber"] = (
+            self._number(pending_orders["total"]) + self._number(pending_quick_sales["total"])
+        )
         result["atrasados"] = sum(
             1 for row in overdue_order_rows if self._is_overdue(row["status"], row["prazo_entrega"], today)
         )
@@ -119,6 +137,10 @@ class DashboardService:
             # Documentos de orçamento não representam uma venda no dashboard.
             if document.get("tipo") != "Pedido":
                 continue
+            remaining = document.get("valorRestante")
+            if remaining in (None, ""):
+                remaining = self._number(document.get("total")) - self._number(document.get("valorPago"))
+            result["valores_a_receber"] += max(0, self._number(remaining))
             legacy_deadline = str(document.get("prazoEntrega") or "")
             if self._is_overdue(document.get("status"), legacy_deadline, today):
                 result["atrasados"] += 1
@@ -131,7 +153,7 @@ class DashboardService:
                 "numero": document.get("number") or row["numero"],
                 "status": document_status,
                 "total": self._number(document.get("total")),
-                "saldo": self._number(document.get("valorRestante")),
+                "saldo": max(0, self._number(remaining)),
                 "valor_pago": self._number(document.get("valorPago")),
                 "data_pedido": document_date,
                 "prazo_entrega": legacy_deadline,
@@ -143,12 +165,10 @@ class DashboardService:
         result["vendas_rapidas"] = [dict(row) for row in quick_sales]
         result["vendas_rapidas_total"] = self._number(quick_summary["vendido"])
         result["vendas_rapidas_recebido"] = self._number(quick_summary["pago"])
-        quick_pending = result["vendas_rapidas_total"] - result["vendas_rapidas_recebido"]
         result["valor_pedidos_total"] = result["vendas_mes"]
         result["saldo_total"] = result["valor_pedidos_total"] + result["vendas_rapidas_total"]
         result["pago_total"] = result["recebido_mes"] + result["vendas_rapidas_recebido"]
         result["total_vendido"] = result["pago_total"]
-        result["valores_a_receber"] = result["saldo_a_receber"] + quick_pending
         for row in quick_by_day:
             sales_by_day[str(row["data_venda"])] += self._number(row["total"])
 
@@ -204,8 +224,8 @@ class DashboardService:
         deadline = str(order.get("prazo_entrega") or "")
         if day == today:
             result["vendas_dia"] += paid
-        # Os pedidos já chegam filtrados pelo período solicitado no dashboard.
-        # Assim, os cartões e suas listas detalhadas sempre apresentam o mesmo recorte.
+        # Os indicadores de pedidos e pagamentos seguem o período solicitado.
+        # Valores a receber são somados separadamente em todas as datas.
         result["vendas_mes"] += total
         result["recebido_mes"] += paid
         result["saldo_a_receber"] += saldo

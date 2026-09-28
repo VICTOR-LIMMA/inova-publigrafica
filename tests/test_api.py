@@ -445,7 +445,7 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(len(paid_details['itens']), 2)
         _, filtered = self.request(f'/api/dashboard?{period}&status=Arte-Final')
         self.assertEqual((filtered['valor_pedidos_total'], filtered['total_vendido'],
-                          filtered['valores_a_receber']), (0, 20, 0))
+                          filtered['valores_a_receber']), (0, 20, 60))
         _, filtered_details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}&status=Arte-Final')
         self.assertEqual([item['origem'] for item in filtered_details['itens']], ['venda_rapida'])
 
@@ -551,6 +551,63 @@ class ApiTestCase(unittest.TestCase):
             **unpaid_saved, 'valorPago': 50, 'pagamentos': [{'valor': 50, 'forma': 'PIX'}],
         })
         check(55, 145)
+
+    def test_valores_a_receber_reune_todas_as_datas_ate_serem_pagos(self):
+        old_day = (date.today() - timedelta(days=370)).isoformat()
+        today = date.today().isoformat()
+        future_day = (date.today() + timedelta(days=3)).isoformat()
+        deadline = (date.today() + timedelta(days=4)).isoformat()
+
+        legacy = self.document('pedido-antigo-por-receber')
+        legacy.update({
+            'tipo': 'Pedido', 'data': old_day, 'prazoEntrega': deadline,
+            'status': 'Produção', 'total': 100, 'valorPago': 0,
+            'items': [{'desc': 'Banner', 'qtd': 1, 'valor': 100}],
+        })
+        _, saved_legacy = self.request('/api/documentos', 'POST', legacy)
+        _, structured = self.request('/api/pedidos', 'POST', {
+            'data_pedido': old_day, 'status': 'Aguardando aprovação',
+            'itens': [{'descricao': 'Adesivos', 'quantidade': 1,
+                       'unidade': 'unidade', 'valor_unitario': 100}],
+        })
+        _, quick = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Cópias', 'valor_vendido': 20, 'valor_pago': 10,
+            'vendedor': 'Administrador', 'loja': 'Loja G1',
+            'forma_pagamento': 'PIX', 'data_venda': old_day,
+        })
+        _, current = self.request('/api/pedidos', 'POST', {
+            'data_pedido': today,
+            'itens': [{'descricao': 'Cartão', 'quantidade': 1,
+                       'unidade': 'unidade', 'valor_unitario': 50}],
+        })
+
+        def check(day, pending):
+            period = f'inicio={day}&fim={day}&status=Arte-Final'
+            _, dashboard = self.request(f'/api/dashboard?{period}')
+            self.assertEqual(dashboard['valores_a_receber'], pending)
+            self.assertEqual(dashboard['valor_pedidos_total'], 0)
+            _, details = self.request(f'/api/dashboard/detalhes?tipo=receber&{period}')
+            self.assertEqual(sum(item['saldo'] for item in details['itens']), pending)
+            self.assertEqual(len(details['itens']), 4 if pending else 0)
+
+        check(today, 260)
+        check(future_day, 260)
+        self.request('/api/documentos', 'POST', {
+            **saved_legacy, 'valorPago': 50,
+            'pagamentos': [{'valor': 50, 'forma': 'PIX'}],
+        })
+        check(future_day, 210)
+        self.request('/api/documentos', 'POST', {
+            **saved_legacy, 'valorPago': 100,
+            'pagamentos': [{'valor': 100, 'forma': 'PIX'}],
+        })
+        self.request(f"/api/pagamentos/{structured['id']}", 'POST',
+                     {'valor': 100, 'forma_pagamento': 'PIX'})
+        self.request(f"/api/vendas-rapidas/{quick['id']}/pagamentos", 'POST',
+                     {'valor': 10, 'forma_pagamento': 'PIX'})
+        self.request(f"/api/pagamentos/{current['id']}", 'POST',
+                     {'valor': 50, 'forma_pagamento': 'PIX'})
+        check(future_day, 0)
 
     def test_conversao_sem_prazo_preserva_orcamento_e_numero_de_pedido(self):
         budget = self.document('orcamento-sem-prazo')

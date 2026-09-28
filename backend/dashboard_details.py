@@ -72,7 +72,7 @@ class DashboardDetailsService:
             quick = [item for item in quick if (item.get("vendedor_id") or item.get("criador_id")) == user["id"]]
 
         status_filter = str(query.get("status", [""])[0] or "").strip()
-        if status_filter:
+        if status_filter and detail_type != "receber":
             orders = [item for item in orders if item["status"] == status_filter]
 
         in_period = lambda item: self._in_period(item["data"], start, end)
@@ -100,8 +100,25 @@ class DashboardDetailsService:
             items = [item for item in orders if in_period(item) and item["valor_pago"] > 0]
             items.extend(item for item in quick if in_period(item) and item["valor_pago"] > 0)
         elif detail_type == "receber":
-            items = [item for item in orders if in_period(item) and item["saldo"] > 0]
-            items.extend(item for item in quick if in_period(item) and item["saldo"] > 0)
+            loja = str(query.get("loja", [""])[0] or "")
+            vendedor = str(query.get("vendedor", [""])[0] or "")
+            if user["perfil"] == "gerente":
+                loja = user["loja_id"] or "__nenhuma__"
+            if user["perfil"] == "vendedor":
+                vendedor = user["id"]
+            items = [
+                item for item in orders if item["saldo"] > 0
+                and (item["origem"] != "pedido_estruturado" or (
+                    (not loja or item["loja_id"] == loja)
+                    and (not vendedor or item["vendedor_id"] == vendedor)
+                ))
+            ]
+            items.extend(
+                item for item in quick if item["saldo"] > 0
+                and (not loja or item["loja"] == loja)
+                and (user["perfil"] != "vendedor"
+                     or (item["vendedor_id"] or item["criador_id"]) == user["id"])
+            )
         elif detail_type == "vendas_rapidas":
             items = [item for item in quick if in_period(item)]
         else:  # saldo_total
@@ -144,7 +161,8 @@ class DashboardDetailsService:
             "data": str(row.get("data_pedido") or ""), "prazo_entrega": str(row.get("prazo_entrega") or ""),
             "status": str(row.get("status") or "Sem status"), "cliente": row.get("cliente_nome") or "Consumidor final",
             "descricao": "Pedido registrado", "total": total, "valor_pago": paid,
-            "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"), "vendedor_id": row.get("vendedor_id"),
+            "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"),
+            "vendedor_id": row.get("vendedor_id"), "loja_id": row.get("loja_id"),
         }
 
     def _legacy_document(self, row):
@@ -159,6 +177,9 @@ class DashboardDetailsService:
         creator = document.get("criadoPor") or {}
         items = document.get("items") or []
         descriptions = [str(item.get("desc") or item.get("descricao") or "").strip() for item in items]
+        remaining = document.get("valorRestante")
+        if remaining in (None, ""):
+            remaining = total - paid
         return {
             "id": row["id"], "origem": "documento" if document["tipo"] == "Pedido" else "orcamento",
             "tipo": document["tipo"], "numero": document.get("number") or row["numero"],
@@ -166,7 +187,7 @@ class DashboardDetailsService:
             "status": str(document.get("status") or "Sem status"),
             "cliente": (document.get("cliente") or {}).get("nome") or "Consumidor final",
             "descricao": ", ".join(item for item in descriptions if item) or "Documento sem itens",
-            "total": total, "valor_pago": paid, "saldo": self._number(document.get("valorRestante")),
+            "total": total, "valor_pago": paid, "saldo": max(0, self._number(remaining)),
             "criador_id": creator.get("id"),
         }
 

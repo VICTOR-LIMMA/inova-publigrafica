@@ -40,8 +40,8 @@
           ['Vendas Rápidas', root.vendas_rapidas_total],
           ['Total Vendido', root.total_vendido],
           ['Pago', root.pago_total],
-          ['Valores a Receber', root.valores_a_receber],
-        ].filter(([, value]) => value !== undefined).map(([label, value]) => card(label, money(value)));
+          ['Valores a Receber', root.valores_a_receber, 'todas as datas'],
+        ].filter(([, value]) => value !== undefined).map(([label, value, detail]) => card(label, money(value), detail));
         const sales = root.vendas_por_dia || [], dailyGoal = 1000;
         const dailySales = Number((sales.find(item => item.data === localISO(new Date())) || {}).total) || 0;
         const max = Math.max(dailyGoal, ...sales.map(item => Number(item.total) || 0));
