@@ -1,5 +1,4 @@
 /* Ajustes das telas de orçamento, pedido, dashboard e venda rápida. */
-.document-budget .company-cnpj,
 .document-budget .client-document-field { display: none !important; }
 body:not(.document-budget) #btnDuplicar { display: none; }
 .dashboard-metrics { display: grid; gap: 18px; margin-bottom: 20px; }
