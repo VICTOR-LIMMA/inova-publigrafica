@@ -36,7 +36,7 @@
           ...['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'].map(status => card(status, statusCounts[status] || 0)),
         ];
         const financialCards = [
-          ['Total dos Pedidos', root.valor_pedidos_total],
+          ['Pedidos', root.valor_pedidos_total],
           ['Vendas Rápidas', root.vendas_rapidas_total],
           ['Total Vendido', root.total_vendido],
           ['Pago', root.pago_total],
