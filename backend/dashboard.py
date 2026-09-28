@@ -79,7 +79,7 @@ class DashboardService:
                 quick_args,
             ).fetchone()
             quick_by_day = connection.execute(
-                "SELECT data_venda, COALESCE(SUM(valor_vendido), 0) AS total FROM vendas_rapidas"
+                "SELECT data_venda, COALESCE(SUM(valor_pago), 0) AS total FROM vendas_rapidas"
                 + quick_sql_where + " GROUP BY data_venda",
                 quick_args,
             ).fetchall()
@@ -144,9 +144,10 @@ class DashboardService:
         result["vendas_rapidas_total"] = self._number(quick_summary["vendido"])
         result["vendas_rapidas_recebido"] = self._number(quick_summary["pago"])
         quick_pending = result["vendas_rapidas_total"] - result["vendas_rapidas_recebido"]
-        result["saldo_total"] = result["vendas_mes"] + result["vendas_rapidas_total"]
-        result["total_vendido"] = result["saldo_total"]
+        result["valor_pedidos_total"] = result["vendas_mes"]
+        result["saldo_total"] = result["valor_pedidos_total"] + result["vendas_rapidas_total"]
         result["pago_total"] = result["recebido_mes"] + result["vendas_rapidas_recebido"]
+        result["total_vendido"] = result["pago_total"]
         result["valores_a_receber"] = result["saldo_a_receber"] + quick_pending
         for row in quick_by_day:
             sales_by_day[str(row["data_venda"])] += self._number(row["total"])
@@ -162,7 +163,7 @@ class DashboardService:
             {"data": day, "total": total} for day, total in sorted(sales_by_day.items())
         ]
         if user["perfil"] == "producao":
-            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "saldo_total", "total_vendido", "pago_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido", "valor_orcamentos_aprovacao", "valor_orcamentos_total"):
+            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "valor_pedidos_total", "saldo_total", "total_vendido", "pago_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido", "valor_orcamentos_aprovacao", "valor_orcamentos_total"):
                 result.pop(field, None)
         return result
 
@@ -170,7 +171,7 @@ class DashboardService:
     def _empty_result():
         return {
             "pedidos_abertos": 0, "em_producao": 0, "prontos": 0, "atrasados": 0,
-            "pedidos_inova": 0, "pedidos_total": 0,
+            "pedidos_inova": 0, "pedidos_total": 0, "valor_pedidos_total": 0.0,
             "orcamentos_aprovacao": 0, "valor_orcamentos_aprovacao": 0.0,
             "orcamentos_total": 0, "valor_orcamentos_total": 0.0,
             "enviar_producao": 0,
@@ -202,14 +203,14 @@ class DashboardService:
             result["prontos"] += 1
         deadline = str(order.get("prazo_entrega") or "")
         if day == today:
-            result["vendas_dia"] += total
+            result["vendas_dia"] += paid
         # Os pedidos já chegam filtrados pelo período solicitado no dashboard.
         # Assim, os cartões e suas listas detalhadas sempre apresentam o mesmo recorte.
         result["vendas_mes"] += total
         result["recebido_mes"] += paid
         result["saldo_a_receber"] += saldo
         if day:
-            sales_by_day[day] += total
+            sales_by_day[day] += paid
         for item in order.get("itens", []):
             description = str(item.get("descricao") or item.get("desc") or "").strip()
             if description:

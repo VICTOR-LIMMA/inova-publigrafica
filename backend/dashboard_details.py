@@ -71,6 +71,10 @@ class DashboardDetailsService:
             budgets = [item for item in budgets if item.get("criador_id") in {None, user["id"]}]
             quick = [item for item in quick if (item.get("vendedor_id") or item.get("criador_id")) == user["id"]]
 
+        status_filter = str(query.get("status", [""])[0] or "").strip()
+        if status_filter:
+            orders = [item for item in orders if item["status"] == status_filter]
+
         in_period = lambda item: self._in_period(item["data"], start, end)
         if detail_type == "orcamentos":
             items = budgets  # O cartão de orçamentos reúne todas as datas e todos os status.
@@ -139,7 +143,7 @@ class DashboardDetailsService:
             "id": row["id"], "origem": "pedido_estruturado", "numero": row["numero"],
             "data": str(row.get("data_pedido") or ""), "prazo_entrega": str(row.get("prazo_entrega") or ""),
             "status": str(row.get("status") or "Sem status"), "cliente": row.get("cliente_nome") or "Consumidor final",
-            "descricao": "Pedido vendido", "total": total, "valor_pago": paid,
+            "descricao": "Pedido registrado", "total": total, "valor_pago": paid,
             "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"), "vendedor_id": row.get("vendedor_id"),
         }
 

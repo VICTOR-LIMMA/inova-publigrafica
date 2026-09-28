@@ -3,13 +3,14 @@
   const mapping = {
     'Orçamentos': 'orcamentos',
     'Pedidos': 'vendas',
+    'Total dos Pedidos': 'vendas',
     'Enviar para Produção': 'enviar_producao',
     'Arte-Final': 'status_arte_final',
     'Produção': 'status_producao',
     'Parcialmente Entregue': 'status_parcialmente_entregue',
     'Disponível para Retirada': 'status_disponivel_retirada',
     'Entregue': 'status_entregue',
-    'Total Vendido': 'saldo_total',
+    'Total Vendido': 'recebido',
     'Pago': 'recebido',
     'Valores a Receber': 'receber',
     'Vendas Rápidas': 'vendas_rapidas',
@@ -71,6 +72,8 @@
     try {
       const query = new URLSearchParams(dashboardQuery);
       query.set('tipo', type);
+      const status = document.getElementById('dashStatusFilter')?.value;
+      if (status) query.set('status', status);
       const response = await fetch(`/api/dashboard/detalhes?${query.toString()}`);
       if (!response.ok) throw new Error();
       const data = await response.json();
@@ -116,12 +119,19 @@
         ? `<button type="button" class="mini-btn" data-open-dashboard-document="${escapeHtml(item.numero)}">Abrir pedido</button>`
         : item.origem === 'venda_rapida'
           ? '<button type="button" class="mini-btn" data-open-quick-sales>Vendas rápidas</button>'
-          : '<span class="metric-detail-static">Pedido vendido</span>';
+          : '<span class="metric-detail-static">Pedido registrado</span>';
       const documentName = item.origem === 'orcamento' ? 'Orçamento' : 'Pedido';
-      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Data: ${dateBR(item.data)}</span>${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(item.total)}</strong>${Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>` : Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : ''}</div>${action}</div>`;
+      const amount = type === 'recebido' ? item.valor_pago : type === 'receber' ? item.saldo : item.total;
+      const secondary = type === 'recebido' || type === 'receber'
+        ? `<small>Valor do lançamento ${money(item.total)}</small>`
+        : Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>`
+        : Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : '';
+      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Data: ${dateBR(item.data)}</span>${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(amount)}</strong>${secondary}</div>${action}</div>`;
     }).join('');
+    const amountKey = type === 'recebido' ? 'valor_pago' : type === 'receber' ? 'saldo' : type === 'vendas' ? 'total' : '';
     const summary = type === 'orcamentos'
       ? `${items.length} ${items.length === 1 ? 'orçamento' : 'orçamentos'} · ${money(items.reduce((total, item) => total + Number(item.total || 0), 0))} · todas as datas`
+      : amountKey && items.length ? `${items.length} ${items.length === 1 ? 'lançamento' : 'lançamentos'} · ${money(items.reduce((total, item) => total + Number(item[amountKey] || 0), 0))}`
       : items.length ? `${items.length} ${items.length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados'}.` : 'Nenhum lançamento encontrado para este indicador.';
     return `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${summary}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div>${items.length ? `<div class="metric-detail-list">${rows}</div>` : '<div class="empty-state">Não há itens para listar com o filtro atual.</div>'}`;
   }

@@ -430,8 +430,10 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual((dashboard['orcamentos_total'], dashboard['valor_orcamentos_total']), (2, 140))
         self.assertEqual((dashboard['orcamentos_aprovacao'], dashboard['valor_orcamentos_aprovacao']), (1, 90))
         self.assertEqual((dashboard['pedidos_total'], dashboard['enviar_producao']), (1, 1))
-        self.assertEqual((dashboard['vendas_rapidas_total'], dashboard['total_vendido'],
-                          dashboard['pago_total'], dashboard['valores_a_receber']), (20, 120, 60, 60))
+        self.assertEqual((dashboard['valor_pedidos_total'], dashboard['vendas_rapidas_total'],
+                          dashboard['total_vendido'], dashboard['pago_total'],
+                          dashboard['valores_a_receber']), (100, 20, 60, 60, 60))
+        self.assertEqual(dashboard['vendas_por_dia'], [{'data': today, 'total': 60}])
         _, budget_details = self.request(f'/api/dashboard/detalhes?tipo=orcamentos_aprovacao&{period}')
         self.assertEqual([item['id'] for item in budget_details['itens']], ['orcamento-pendente'])
         _, all_budgets = self.request(f'/api/dashboard/detalhes?tipo=orcamentos&{period}')
@@ -441,6 +443,11 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual([item['id'] for item in send_details['itens']], ['pedido-enviar-producao'])
         _, paid_details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
         self.assertEqual(len(paid_details['itens']), 2)
+        _, filtered = self.request(f'/api/dashboard?{period}&status=Arte-Final')
+        self.assertEqual((filtered['valor_pedidos_total'], filtered['total_vendido'],
+                          filtered['valores_a_receber']), (0, 20, 0))
+        _, filtered_details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}&status=Arte-Final')
+        self.assertEqual([item['origem'] for item in filtered_details['itens']], ['venda_rapida'])
 
     def test_dashboard_mostra_carteira_de_orcamentos_inteira_mesmo_filtrando_hoje(self):
         today = date.today().isoformat()
@@ -493,7 +500,8 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(documents[0]['tipo'], 'Pedido')
         dashboard = self.request('/api/dashboard')[1]
         self.assertEqual((dashboard['orcamentos_total'], dashboard['valor_orcamentos_total']), (0, 0))
-        self.assertEqual((dashboard['pedidos_total'], dashboard['total_vendido']), (1, 140))
+        self.assertEqual((dashboard['pedidos_total'], dashboard['valor_pedidos_total'],
+                          dashboard['total_vendido'], dashboard['valores_a_receber']), (1, 140, 0, 140))
         _, budgets = self.request('/api/dashboard/detalhes?tipo=orcamentos')
         _, orders = self.request('/api/dashboard/detalhes?tipo=vendas')
         self.assertEqual(budgets['itens'], [])
@@ -504,6 +512,45 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(error.exception.code, 400)
         _, next_order = self.request('/api/sequencias/pedido/proximo', 'POST', {})
         self.assertEqual(next_order['numero'], '000002')
+
+    def test_dashboard_separa_pedidos_registrados_valores_pagos_e_pendentes(self):
+        today = date.today().isoformat()
+        deadline = (date.today() + timedelta(days=2)).isoformat()
+        unpaid = self.document('pedido-sem-pagamento')
+        unpaid.update({
+            'tipo': 'Pedido', 'data': today, 'prazoEntrega': deadline,
+            'status': 'Arte-Final', 'total': 100, 'valorPago': 0,
+            'items': [{'desc': 'Banner', 'qtd': 1, 'valor': 100}],
+        })
+        self.request('/api/documentos', 'POST', unpaid)
+        self.request('/api/pedidos', 'POST', {
+            'data_pedido': today, 'status': 'Aguardando aprovação', 'valor_pago': 5,
+            'itens': [{'descricao': 'Cópias', 'quantidade': 1,
+                       'unidade': 'unidade', 'valor_unitario': 100}],
+        })
+        period = f'inicio={today}&fim={today}'
+
+        def check(expected_paid, expected_pending):
+            _, dashboard = self.request(f'/api/dashboard?{period}')
+            self.assertEqual((dashboard['pedidos_total'], dashboard['valor_pedidos_total']), (2, 200))
+            self.assertEqual((dashboard['total_vendido'], dashboard['pago_total'],
+                              dashboard['valores_a_receber']),
+                             (expected_paid, expected_paid, expected_pending))
+            self.assertEqual(dashboard['vendas_por_dia'], [{'data': today, 'total': expected_paid}])
+            _, orders = self.request(f'/api/dashboard/detalhes?tipo=vendas&{period}')
+            _, received = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
+            _, pending = self.request(f'/api/dashboard/detalhes?tipo=receber&{period}')
+            self.assertEqual(sum(item['total'] for item in orders['itens']), 200)
+            self.assertEqual(sum(item['valor_pago'] for item in received['itens']), expected_paid)
+            self.assertEqual(sum(item['saldo'] for item in pending['itens']), expected_pending)
+
+        check(5, 195)
+        _, saved = self.request('/api/documentos')
+        unpaid_saved = next(item for item in saved if item['id'] == 'pedido-sem-pagamento')
+        self.request('/api/documentos', 'POST', {
+            **unpaid_saved, 'valorPago': 50, 'pagamentos': [{'valor': 50, 'forma': 'PIX'}],
+        })
+        check(55, 145)
 
     def test_conversao_sem_prazo_preserva_orcamento_e_numero_de_pedido(self):
         budget = self.document('orcamento-sem-prazo')
