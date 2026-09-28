@@ -425,6 +425,9 @@ class ApiTestCase(unittest.TestCase):
         order = dict(budget, tipo='Pedido', total=140, status='Enviar para produção',
                      prazoEntrega=(date.today() + timedelta(days=3)).isoformat(),
                      items=[{'desc': 'Banner', 'qtd': 1, 'valor': 140}])
+        with self.assertRaises(HTTPError) as direct_save:
+            self.request('/api/documentos', 'POST', order)
+        self.assertEqual(direct_save.exception.code, 400)
         _, converted = self.request('/api/documentos/orcamento-para-converter/converter-pedido', 'POST', order)
         self.assertEqual((converted['id'], converted['number'], converted['orcamentoOrigemNumero']),
                          ('orcamento-para-converter', '000001', '000010'))

@@ -68,6 +68,8 @@ class RecordService:
                     previous_document = json.loads(existing["dados_json"])
                 except (TypeError, ValueError, json.JSONDecodeError):
                     previous_document = {}
+                if previous_document.get("tipo") == "Orçamento" and data.get("tipo") == "Pedido":
+                    raise ValidationError("Use a conversão de orçamento para criar o pedido.")
                 if actor and actor.get("perfil") == "vendedor":
                     self._validate_vendor_document_update(previous_document, data)
             if category == "documento":
