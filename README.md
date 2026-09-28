@@ -63,6 +63,10 @@ Antes de atualizar o sistema, copie a pasta `backups` para outro disco ou servi�
 - Verificação local da API: `/api/health`.
 - Numeração centralizada por SQLite para orçamento, pedido e O.S.
 - Cadastros de clientes, categorias e produtos/serviços.
+- Importação de produtos por planilha `.xlsx` ou CSV em **Produtos e serviços → Importar produtos por planilha**. Preencha `Nome` e `Categoria`; as demais colunas são `Descrição`, `Unidade`, `Preço padrão`, `Permite medida` e `Ativo`. Use `unidade`, `metro`, `metro quadrado`, `centímetro`, `pacote` ou `serviço` para a unidade e `sim`/`não` para os campos de escolha.
+- Venda rápida identifica o atendente cadastrado e permite escolher **Cliente Balcão** ou informar o nome do cliente.
+- Dashboard mostra a quantidade e o valor de todos os orçamentos salvos, com lista conferível ao clicar. Essa carteira reúne todas as datas; os pedidos e os valores vendidos, pagos e a receber obedecem ao período selecionado.
+- **Converter em pedido** transforma um orçamento salvo no mesmo registro, reserva o número do pedido no servidor e guarda o número original do orçamento para referência. Ele sai da carteira de orçamentos e aparece nos pedidos, sem criar uma cópia.
 
 ## Configuração do backend
 
@@ -92,20 +96,20 @@ Os cadastros usam as rotas paginadas `/api/clientes`, `/api/categorias` e
 
 ## Publicação no Render
 
-O arquivo `render.yaml` cria automaticamente dois recursos:
-
-- o serviço web Python `inova-publigrafica`, executado com Waitress;
-- o PostgreSQL `inova-publigrafica-db`, conectado pela rede privada do Render.
+O arquivo `render.yaml` configura o serviço web Python `inova-publigrafica`,
+executado com Waitress. Ele exige um PostgreSQL já criado e conectado pela
+variável `DATABASE_URL` no painel do Render; o banco não é criado pelo blueprint.
 
 Para publicar:
 
 1. Envie este projeto para um repositório Git.
 2. No painel do Render, escolha **New → Blueprint**.
-3. Conecte o repositório e confirme a aplicação do `render.yaml`.
-4. Aguarde o banco e o serviço web ficarem disponíveis.
-5. Abra a URL `onrender.com` fornecida pelo Render.
-6. No primeiro acesso, cadastre o administrador inicial pela própria tela do sistema.
-7. Confirme que `/api/health` responde com `status: ok` e `database: postgresql`.
+3. Crie o PostgreSQL e configure `DATABASE_URL` para o serviço web.
+4. Conecte o repositório e confirme a aplicação do `render.yaml`.
+5. Aguarde o banco e o serviço web ficarem disponíveis.
+6. Abra a URL `onrender.com` fornecida pelo Render.
+7. No primeiro acesso, cadastre o administrador inicial pela própria tela do sistema.
+8. Confirme que `/api/health` responde com `status: ok` e `database: postgresql`.
 
 O plano gratuito é adequado para homologação, mas o PostgreSQL gratuito expira
 30 dias após a criação e não possui backups gerenciados. Para uso contínuo da loja,

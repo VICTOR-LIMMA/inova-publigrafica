@@ -68,6 +68,8 @@ class RecordService:
                     previous_document = json.loads(existing["dados_json"])
                 except (TypeError, ValueError, json.JSONDecodeError):
                     previous_document = {}
+                if previous_document.get("tipo") == "Orçamento" and data.get("tipo") == "Pedido":
+                    raise ValidationError("Use a conversão de orçamento para criar o pedido.")
                 if actor and actor.get("perfil") == "vendedor":
                     self._validate_vendor_document_update(previous_document, data)
             if category == "documento":
@@ -113,6 +115,58 @@ class RecordService:
                 (record_id, category, str(number), client, str(data.get("status", "")), timestamp, payload),
             )
         return data
+
+    def convert_budget_to_order(self, record_id: str, data: Any, actor: dict[str, Any]) -> dict[str, Any]:
+        """Troca o tipo do mesmo registro, sem manter uma cópia do orçamento."""
+        if not isinstance(data, dict) or data.get("id") != record_id or data.get("tipo") != "Pedido":
+            raise ValidationError("Selecione um orçamento salvo para converter em pedido.")
+        if actor["perfil"] == "producao":
+            raise ValidationError("Acesso não autorizado.")
+        self._validate_document_delivery_date(data, is_new=True)
+        with database_connection(self.database_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT numero, dados_json FROM registros WHERE id = ? AND categoria = 'documento'", (record_id,)
+            ).fetchone()
+            if row is None:
+                raise ValidationError("Orçamento não encontrado.")
+            try:
+                original = json.loads(row["dados_json"])
+            except (TypeError, ValueError, json.JSONDecodeError) as error:
+                raise ValidationError("Não foi possível ler o orçamento original.") from error
+            if original.get("tipo") != "Orçamento":
+                raise ValidationError("Este orçamento já foi convertido em pedido.")
+            creator = original.get("criadoPor") or {}
+            if actor["perfil"] == "vendedor" and creator.get("id") not in {None, actor["id"]}:
+                raise ValidationError("Você só pode converter seus próprios orçamentos.")
+
+            number = self.sequences.allocate(connection, "pedido")
+            same_number = connection.execute(
+                "SELECT dados_json FROM registros WHERE categoria = 'documento' AND numero = ? AND id != ?",
+                (number, record_id),
+            ).fetchall()
+            if any(self._sequence_type("documento", existing["dados_json"]) == "pedido"
+                   for existing in same_number):
+                raise ValidationError("Este número de pedido já está em uso.")
+            order = dict(data)
+            order.pop("numero", None)
+            order.update({
+                "id": record_id, "number": number, "status": "Enviar para produção",
+                "orcamentoOrigemNumero": str(row["numero"]),
+                "orcamentoOrigemData": original.get("data") or "",
+                "criadoPor": creator or {key: actor.get(key) for key in ("id", "nome", "login")},
+            })
+            self._apply_partial_delivery_status(order)
+            self._apply_payment_state(order)
+            timestamp = datetime.now(timezone.utc).isoformat()
+            order["atualizadoEm"] = timestamp
+            payload = json.dumps(order, ensure_ascii=False)
+            connection.execute(
+                "UPDATE registros SET numero = ?, cliente = ?, status = ?, atualizado_em = ?, dados_json = ? "
+                "WHERE id = ? AND categoria = 'documento'",
+                (number, self._client_name("documento", order), order["status"], timestamp, payload, record_id),
+            )
+        return order
 
     def delete(self, category: str, record_id: str) -> bool:
         if not record_id or len(record_id) > 200:
@@ -175,7 +229,8 @@ class RecordService:
             raise ValidationError("Vendedores podem alterar somente o status e o valor pago de pedidos já lançados.")
         RecordService._validate_vendor_item_delivery_status(previous.get("items"), incoming.get("items"))
         if str(incoming.get("status", "")) not in {
-            "Arte-Final", "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
+            "Arte-Final", "Enviar para produção", "Aguardando Liberação de Produção",
+            "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
         }:
             raise ValidationError("Status de pedido inválido.")
         total = RecordService._payment_number(previous.get("total", 0))

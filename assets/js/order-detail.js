@@ -1,6 +1,6 @@
 /* Tela resumida de pedido: status, entregas por item e pagamentos sem abrir o formulário completo. */
 (function () {
-  const statusOptions = ['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
+  const statusOptions = ['Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
   const deliveryOptions = ['Pendente', 'Disponível para Retirada', 'Entregue'];
   const paymentOptions = ['PIX', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Transferência', 'Boleto', 'Outro'];
   let current = null;
@@ -109,11 +109,11 @@
   function bindEvents(view) {
     view.querySelector('#orderDetailBack')?.addEventListener('click', () => window.openDocumentPage?.('Pedido'));
     view.querySelector('#orderDetailEdit')?.addEventListener('click', () => {
-      window.openDocumentPage?.('Pedido');
+      window.openDocumentPage?.('Pedido', { reserveNumber: false });
       setTimeout(() => window.openDocumentEditor?.(current), 0);
     });
     view.querySelector('#orderDetailPrint')?.addEventListener('click', () => {
-      window.openDocumentPage?.('Pedido');
+      window.openDocumentPage?.('Pedido', { reserveNumber: false });
       setTimeout(() => { window.openDocumentEditor?.(current); window.print(); }, 80);
     });
     view.querySelector('#orderDetailStatus')?.addEventListener('change', event => save(doc => { doc.status = event.target.value; }, 'Status salvo automaticamente.'));

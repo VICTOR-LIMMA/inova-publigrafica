@@ -65,6 +65,7 @@ class ApiRoutes:
                 return 200,user
         user=self.auth.current(token)
         if not user: raise ApiError(401,'nao_autenticado','Acesso não autorizado.')
+        if parts == ['api', 'atendentes'] and method == 'GET': return 200, self.auth.list_attendants()
         if parts[1] in {'usuarios','lojas'} and user['perfil']!='administrador': raise ApiError(403,'sem_permissao','Acesso não autorizado.')
         if parts[1]=='usuarios' and len(parts)==2:
             if method=='GET': return 200,self.auth.list_users()
@@ -130,6 +131,8 @@ class ApiRoutes:
                 raise ApiError(403, "autorizacao_negada", "Credenciais de administrador inválidas.")
             self.records.delete("documento", parts[2])
             return 200, {"ok": True}
+        if parts[1] == "documentos" and method == "POST" and len(parts) == 4 and parts[3] == "converter-pedido":
+            return 200, self.records.convert_budget_to_order(parts[2], payload, user)
 
         category = self.COLLECTIONS.get(parts[1])
         if category is None:

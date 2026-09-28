@@ -14,6 +14,10 @@
     .format(new Date(`${value}T12:00:00`));
   const statusClass = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-');
   const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const localDate = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
 
   function getMonthParts(month) {
     const [year, number] = month.split('-').map(Number);
@@ -34,7 +38,10 @@
       (all[delivery.data_entrega] ||= []).push(delivery);
       return all;
     }, {});
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
+    if (!selectedDate || !selectedDate.startsWith(`${month}-`)) {
+      selectedDate = today.startsWith(`${month}-`) ? today : (Object.keys(byDate)[0] || `${month}-01`);
+    }
     const cells = Array.from({ length: firstWeekday }, () => '<div class="delivery-calendar-empty" aria-hidden="true"></div>');
     for (let day = 1; day <= totalDays; day += 1) {
       const iso = `${month}-${String(day).padStart(2, '0')}`;
@@ -54,9 +61,6 @@
         host.querySelector('#deliveryDayDetails')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
     });
-    if (!selectedDate || !byDate[selectedDate]) {
-      selectedDate = Object.keys(byDate)[0] || `${month}-01`;
-    }
     renderDayDetails(host, selectedDate, byDate[selectedDate] || []);
   }
 
@@ -92,7 +96,7 @@
   window.showDeliveryAgenda = async function () {
     const host = document.getElementById('catalogView');
     if (!host) return;
-    const currentMonth = new Date().toISOString().slice(0, 7);
+    const currentMonth = localDate().slice(0, 7);
     host.innerHTML = `<section class="catalog-card full delivery-agenda"><div class="catalog-head delivery-agenda-head"><div><h2>Agenda de produtos</h2><p>Veja apenas os produtos que ainda estão pendentes por data de entrega.</p></div><div class="delivery-month-controls"><button type="button" class="mini-btn" id="deliveryPrevious" aria-label="Mês anterior">‹</button><input id="deliveryMonth" type="month" value="${currentMonth}" aria-label="Mês da agenda"><button type="button" class="mini-btn" id="deliveryNext" aria-label="Próximo mês">›</button></div></div><div id="deliveryAgendaContent"></div></section>`;
     const input = host.querySelector('#deliveryMonth');
     host.querySelector('#deliveryPrevious').onclick = () => loadAgenda(moveMonth(input.value, -1));

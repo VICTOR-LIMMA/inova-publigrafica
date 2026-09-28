@@ -1,6 +1,6 @@
 /* Produção dos pedidos criados na tela Orçamento / Pedido. */
 (function(){
-  const flow=['Arte-Final','Produção','Parcialmente Entregue','Disponível para Retirada','Entregue'];
+  const flow=['Arte-Final','Enviar para produção','Aguardando Liberação de Produção','Produção','Parcialmente Entregue','Disponível para Retirada','Entregue'];
   // Mantém no painel todas as etapas do pedido, inclusive os materiais retirados.
   const visible=new Set(flow);
   const text=value=>String(value||'');

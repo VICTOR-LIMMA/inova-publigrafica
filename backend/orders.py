@@ -7,7 +7,7 @@ from typing import Any
 from .database import database_connection
 from .errors import ValidationError
 
-STATUSES={"Aguardando aprovação","Aprovado","Aguardando pagamento","Produção","Aguardando acabamento","Pronto","Entregue","Cancelado"}
+STATUSES={"Aguardando aprovação","Aprovado","Aguardando pagamento","Enviar para produção","Aguardando Liberação de Produção","Produção","Aguardando acabamento","Pronto","Entregue","Cancelado"}
 class OrderService:
  def __init__(self,path:Path): self.path=path
  def list(self,q:dict[str,list[str]]):

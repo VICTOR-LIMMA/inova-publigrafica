@@ -23,6 +23,10 @@ class AuthService:
  def list_users(self):
   with database_connection(self.path) as c:rows=c.execute('SELECT usuarios.id,usuarios.nome,usuarios.login,usuarios.perfil,usuarios.ativo,usuarios.ultimo_acesso,lojas.nome loja_nome FROM usuarios LEFT JOIN lojas ON lojas.id=usuarios.loja_id ORDER BY LOWER(usuarios.nome)').fetchall()
   return [dict(row) for row in rows]
+ def list_attendants(self):
+  with database_connection(self.path) as c:
+   rows=c.execute("SELECT id,nome,perfil FROM usuarios WHERE ativo=1 AND perfil IN ('vendedor','administrador') ORDER BY LOWER(nome)").fetchall()
+  return [dict(row) for row in rows]
  def user_by_id(self,user_id):
   with database_connection(self.path) as c:row=c.execute('SELECT usuarios.id,usuarios.nome,usuarios.login,usuarios.perfil,usuarios.ativo,usuarios.ultimo_acesso,lojas.nome loja_nome FROM usuarios LEFT JOIN lojas ON lojas.id=usuarios.loja_id WHERE usuarios.id=?',(user_id,)).fetchone()
   if not row:raise ValidationError('UsuÃ¡rio nÃ£o encontrado.')

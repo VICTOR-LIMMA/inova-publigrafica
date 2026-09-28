@@ -13,6 +13,7 @@ FINAL_STATUSES = {"Entregue", "Entregue", "Cancelado"}
 DETAIL_TYPES = {
     "abertos", "em_producao", "prontos", "atrasados", "inova", "vendas",
     "recebido", "receber", "vendas_rapidas", "saldo_total",
+    "orcamentos", "orcamentos_aprovacao", "enviar_producao",
     "status_arte_final", "status_producao", "status_parcialmente_entregue",
     "status_disponivel_retirada", "status_entregue",
 }
@@ -51,7 +52,7 @@ class DashboardDetailsService:
             ).fetchall()
             quick_sales = connection.execute(
                 """
-                SELECT id, descricao, valor_vendido, valor_pago, vendedor, usuario_id, loja, data_venda
+                SELECT id, descricao, valor_vendido, valor_pago, vendedor, cliente_nome, vendedor_id, usuario_id, loja, data_venda
                   FROM vendas_rapidas
                  WHERE cancelado_em IS NULL
                  ORDER BY data_venda DESC, criado_em DESC
@@ -59,17 +60,25 @@ class DashboardDetailsService:
             ).fetchall()
 
         orders = [self._structured_order(dict(row)) for row in rows]
-        legacy_orders = [self._legacy_order(row) for row in documents]
-        orders.extend(item for item in legacy_orders if item)
+        legacy_documents = [self._legacy_document(row) for row in documents]
+        orders.extend(item for item in legacy_documents if item and item["tipo"] == "Pedido")
+        budgets = [item for item in legacy_documents if item and item["tipo"] == "Orçamento"]
         quick = [self._quick_sale(dict(row)) for row in quick_sales]
         orders = [item for item in orders if item]
 
         if user["perfil"] == "vendedor":
-            orders = [item for item in orders if item.get("criador_id") in {None, user["id"]}]
-            quick = [item for item in quick if item.get("criador_id") == user["id"]]
+            orders = [item for item in orders if (item.get("vendedor_id") or item.get("criador_id")) in {None, user["id"]}]
+            budgets = [item for item in budgets if item.get("criador_id") in {None, user["id"]}]
+            quick = [item for item in quick if (item.get("vendedor_id") or item.get("criador_id")) == user["id"]]
 
         in_period = lambda item: self._in_period(item["data"], start, end)
-        if detail_type in STATUS_DETAIL_TYPES:
+        if detail_type == "orcamentos":
+            items = budgets  # O cartão de orçamentos reúne todas as datas e todos os status.
+        elif detail_type == "orcamentos_aprovacao":
+            items = [item for item in budgets if in_period(item) and item["status"] == "Aguardando aprovação"]
+        elif detail_type == "enviar_producao":
+            items = [item for item in orders if in_period(item) and item["status"] == "Enviar para produção"]
+        elif detail_type in STATUS_DETAIL_TYPES:
             items = [item for item in orders if in_period(item) and item["status"] == STATUS_DETAIL_TYPES[detail_type]]
         elif detail_type == "abertos":
             items = [item for item in orders if in_period(item) and item["status"] not in FINAL_STATUSES]
@@ -85,6 +94,7 @@ class DashboardDetailsService:
             items = [item for item in orders if in_period(item)]
         elif detail_type == "recebido":
             items = [item for item in orders if in_period(item) and item["valor_pago"] > 0]
+            items.extend(item for item in quick if in_period(item) and item["valor_pago"] > 0)
         elif detail_type == "receber":
             items = [item for item in orders if in_period(item) and item["saldo"] > 0]
             items.extend(item for item in quick if in_period(item) and item["saldo"] > 0)
@@ -93,7 +103,10 @@ class DashboardDetailsService:
         else:  # saldo_total
             items = [item for item in orders if in_period(item)] + [item for item in quick if in_period(item)]
 
-        items.sort(key=lambda item: (item.get("prazo_entrega") or "9999-12-31", item["data"], str(item.get("numero") or "")))
+        if detail_type == "orcamentos":
+            items.sort(key=lambda item: (item["data"], str(item.get("numero") or "")), reverse=True)
+        else:
+            items.sort(key=lambda item: (item.get("prazo_entrega") or "9999-12-31", item["data"], str(item.get("numero") or "")))
         return {"tipo": detail_type, "itens": items}
 
     @staticmethod
@@ -127,15 +140,15 @@ class DashboardDetailsService:
             "data": str(row.get("data_pedido") or ""), "prazo_entrega": str(row.get("prazo_entrega") or ""),
             "status": str(row.get("status") or "Sem status"), "cliente": row.get("cliente_nome") or "Consumidor final",
             "descricao": "Pedido vendido", "total": total, "valor_pago": paid,
-            "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"),
+            "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"), "vendedor_id": row.get("vendedor_id"),
         }
 
-    def _legacy_order(self, row):
+    def _legacy_document(self, row):
         try:
             document = json.loads(row["dados_json"])
         except (TypeError, ValueError, json.JSONDecodeError):
             return None
-        if document.get("tipo") != "Pedido":
+        if document.get("tipo") not in {"Pedido", "Orçamento"}:
             return None
         total = self._number(document.get("total"))
         paid = self._number(document.get("valorPago"))
@@ -143,11 +156,12 @@ class DashboardDetailsService:
         items = document.get("items") or []
         descriptions = [str(item.get("desc") or item.get("descricao") or "").strip() for item in items]
         return {
-            "id": row["id"], "origem": "documento", "numero": document.get("number") or row["numero"],
+            "id": row["id"], "origem": "documento" if document["tipo"] == "Pedido" else "orcamento",
+            "tipo": document["tipo"], "numero": document.get("number") or row["numero"],
             "data": str(document.get("data") or ""), "prazo_entrega": str(document.get("prazoEntrega") or ""),
             "status": str(document.get("status") or "Sem status"),
             "cliente": (document.get("cliente") or {}).get("nome") or "Consumidor final",
-            "descricao": ", ".join(item for item in descriptions if item) or "Pedido sem itens",
+            "descricao": ", ".join(item for item in descriptions if item) or "Documento sem itens",
             "total": total, "valor_pago": paid, "saldo": self._number(document.get("valorRestante")),
             "criador_id": creator.get("id"),
         }
@@ -156,8 +170,8 @@ class DashboardDetailsService:
         total, paid = self._number(row.get("valor_vendido")), self._number(row.get("valor_pago"))
         return {
             "id": row["id"], "origem": "venda_rapida", "numero": "—", "data": str(row.get("data_venda") or ""),
-            "prazo_entrega": "", "status": "Venda rápida", "cliente": row.get("vendedor") or "Não informado",
+            "prazo_entrega": "", "status": "Venda rápida", "cliente": row.get("cliente_nome") or "Cliente Balcão",
             "descricao": row.get("descricao") or "Venda rápida", "total": total, "valor_pago": paid,
             "saldo": max(0, round(total - paid, 2)), "criador_id": row.get("usuario_id"),
-            "loja": row.get("loja") or "",
+            "loja": row.get("loja") or "", "vendedor_id": row.get("vendedor_id"),
         }
