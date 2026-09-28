@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import unicodedata
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from typing import Any
 from .database import database_connection
 from .errors import ValidationError
 from .sequences import SequenceService
+from .pricing import square_meter_unit_price
 
 
 class RecordService:
@@ -75,6 +77,7 @@ class RecordService:
                     self._validate_vendor_document_update(previous_document, data)
             if category == "documento":
                 self._validate_document_delivery_date(data, existing is None)
+                self._apply_square_meter_pricing(connection, data)
                 self._apply_partial_delivery_status(data)
                 self._apply_payment_state(data)
                 previous_creator = (previous_document or {}).get("criadoPor")
@@ -161,6 +164,7 @@ class RecordService:
                 "orcamentoOrigemData": original.get("data") or "",
                 "criadoPor": creator or {key: actor.get(key) for key in ("id", "nome", "login")},
             })
+            self._apply_square_meter_pricing(connection, order)
             self._apply_partial_delivery_status(order)
             self._apply_payment_state(order)
             timestamp = datetime.now(timezone.utc).isoformat()
@@ -181,6 +185,62 @@ class RecordService:
                 "DELETE FROM registros WHERE id = ? AND categoria = ?", (record_id, category)
             )
         return result.rowcount > 0
+
+    def _apply_square_meter_pricing(self, connection, document: dict[str, Any]) -> None:
+        items = document.get("items")
+        if not isinstance(items, list) or not any(
+            isinstance(item, dict) and item.get("unidade") == "metro_quadrado" for item in items
+        ):
+            return
+
+        subtotal = 0.0
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValidationError("Itens do documento inválidos.")
+            try:
+                quantity = float(item.get("qtd", 0))
+                price = float(item.get("valor", 0))
+            except (TypeError, ValueError) as error:
+                raise ValidationError("Quantidade ou valor do item inválido.") from error
+            if not math.isfinite(quantity) or not math.isfinite(price) or quantity <= 0 or price < 0:
+                raise ValidationError("Quantidade ou valor do item inválido.")
+            if item.get("unidade") == "metro_quadrado":
+                try:
+                    width = float(item.get("largura_cm"))
+                    height = float(item.get("altura_cm"))
+                    rate = float(item.get("preco_m2"))
+                except (TypeError, ValueError) as error:
+                    raise ValidationError("Informe largura, altura e preço por m².") from error
+                if (not all(math.isfinite(value) and value > 0 for value in (width, height, rate))
+                    or not quantity.is_integer()):
+                    raise ValidationError("Informe medidas, preço por m² e quantidade inteira de peças.")
+                if item.get("produto_id"):
+                    product = connection.execute(
+                        "SELECT unidade_venda, preco_minimo FROM produtos WHERE id = ?", (item["produto_id"],)
+                    ).fetchone()
+                    if product is None or product["unidade_venda"] != "metro_quadrado":
+                        raise ValidationError("Selecione um produto válido vendido por m².")
+                    minimum = product["preco_minimo"]
+                else:
+                    try:
+                        minimum = float(item.get("preco_minimo") or 45)
+                    except (TypeError, ValueError) as error:
+                        raise ValidationError("Preço mínimo por peça inválido.") from error
+                if not math.isfinite(minimum) or minimum <= 0:
+                    raise ValidationError("Preço mínimo por peça inválido.")
+                item["preco_minimo"] = minimum
+                item["valor"] = price = square_meter_unit_price(width * height / 10000, rate, minimum)
+            subtotal += quantity * price
+
+        try:
+            fixed_discount = float(document.get("descReais") or 0)
+            percent_discount = float(document.get("descPerc") or 0)
+        except (TypeError, ValueError) as error:
+            raise ValidationError("Desconto inválido.") from error
+        if not math.isfinite(fixed_discount) or not math.isfinite(percent_discount):
+            raise ValidationError("Desconto inválido.")
+        document["subtotal"] = round(subtotal, 2)
+        document["total"] = max(0, round(subtotal - fixed_discount - subtotal * percent_discount / 100, 2))
 
     @staticmethod
     def _validate_document_delivery_date(document: dict[str, Any], is_new: bool) -> None:

@@ -4,8 +4,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 from typing import Any
+from math import isfinite
 from .database import database_connection
 from .errors import ValidationError
+from .pricing import square_meter_unit_price
 
 STATUSES={"Aguardando aprovação","Aprovado","Aguardando pagamento","Enviar para produção","Aguardando Liberação de Produção","Produção","Aguardando acabamento","Pronto","Entregue","Cancelado"}
 class OrderService:
@@ -45,7 +47,7 @@ class OrderService:
    cols=['numero','cliente_id','loja_id','vendedor_id','origem_orcamento_id','data_pedido','prazo_entrega','status','subtotal','desconto_valor','desconto_percentual','total','valor_pago','saldo','forma_pagamento','quantidade_parcelas','data_vencimento','observacoes','criado_por','atualizado_em','cancelado_em','motivo_cancelamento']
    if new: c.execute('INSERT INTO pedidos (id,criado_em,'+','.join(cols)+') VALUES ('+','.join('?' for _ in range(len(cols)+2))+')',(id,now,*[values[x] for x in cols]))
    else: c.execute('UPDATE pedidos SET '+','.join(x+'=?' for x in cols)+' WHERE id=?',(*[values[x] for x in cols],id)); c.execute('DELETE FROM pedido_itens WHERE pedido_id=?',(id,))
-   for i,item in enumerate(items): c.execute('INSERT INTO pedido_itens VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(str(uuid4()),id,item['produto_id'],item['descricao'],item['quantidade'],item['unidade'],item['largura'],item['altura'],item['area'],item['valor_unitario'],item['valor_total'],item['acabamento'],item['observacoes'],i))
+   for i,item in enumerate(items): c.execute('INSERT INTO pedido_itens (id,pedido_id,produto_id,descricao,quantidade,unidade,largura,altura,area,valor_unitario,valor_total,acabamento,observacoes,ordem,preco_minimo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(str(uuid4()),id,item['produto_id'],item['descricao'],item['quantidade'],item['unidade'],item['largura'],item['altura'],item['area'],item['valor_unitario'],item['valor_total'],item['acabamento'],item['observacoes'],i,item['preco_minimo']))
    c.execute('INSERT INTO pedido_alteracoes VALUES (?,?,?,?,?)',(str(uuid4()),id,'criado' if new else 'editado','Totais recalculados pelo servidor.',now))
    if new:self._history(c,id,usuario_id,'criação do pedido',None,None,values['numero'],'Pedido criado.',now)
    else:
@@ -79,16 +81,33 @@ class OrderService:
   if not isinstance(items,list) or not items: raise ValidationError('Informe ao menos um item.')
   out=[]; subtotal=0.0
   for x in items:
+   if not isinstance(x,dict): raise ValidationError('Item do pedido inválido.')
    try: q=float(x.get('quantidade',0)); v=float(x.get('valor_unitario',0))
    except: raise ValidationError('Quantidade ou valor unitário inválido.')
-   if q<=0 or v<0 or not str(x.get('descricao','')).strip(): raise ValidationError('Itens precisam de descrição e quantidade positiva.')
+   if not isfinite(q) or not isfinite(v) or q<=0 or v<0 or not str(x.get('descricao','')).strip(): raise ValidationError('Itens precisam de descrição e quantidade positiva.')
    unit=str(x.get('unidade','unidade')); w=x.get('largura'); h=x.get('altura'); area=None
    if unit=='metro_quadrado':
     try: w=float(w); h=float(h)
     except: raise ValidationError('Informe largura e altura para metro quadrado.')
-    if w<=0 or h<=0: raise ValidationError('Medidas devem ser positivas.')
+    if not isfinite(w) or not isfinite(h) or w<=0 or h<=0: raise ValidationError('Medidas devem ser positivas.')
+    measure_unit=str(x.get('medida_unidade') or 'm')
+    if measure_unit=='cm': w/=100; h/=100
+    elif measure_unit!='m': raise ValidationError('Unidade das medidas inválida.')
     area=w*h
-   total=q*v; subtotal+=total; out.append({'produto_id':x.get('produto_id') or None,'descricao':str(x['descricao']).strip(),'quantidade':q,'unidade':unit,'largura':w,'altura':h,'area':area,'valor_unitario':v,'valor_total':total,'acabamento':str(x.get('acabamento','')),'observacoes':str(x.get('observacoes',''))})
+    if v<=0: raise ValidationError('Informe o preço por metro quadrado.')
+    if not q.is_integer(): raise ValidationError('Informe a quantidade inteira de peças.')
+    if x.get('produto_id'):
+     with database_connection(self.path) as connection:
+      product=connection.execute('SELECT unidade_venda, preco_minimo FROM produtos WHERE id=?',(x['produto_id'],)).fetchone()
+     if not product or product['unidade_venda']!='metro_quadrado': raise ValidationError('Selecione um produto válido vendido por m².')
+     minimum=product['preco_minimo']
+    else:
+     try: minimum=float(x.get('preco_minimo') or 45)
+     except (TypeError,ValueError): raise ValidationError('Preço mínimo por peça inválido.')
+    if not isfinite(minimum) or minimum<=0: raise ValidationError('Preço mínimo por peça inválido.')
+    total=round(q*square_meter_unit_price(area,v,minimum),2)
+   else: minimum=None; total=round(q*v,2)
+   subtotal+=total; out.append({'produto_id':x.get('produto_id') or None,'descricao':str(x['descricao']).strip(),'quantidade':q,'unidade':unit,'largura':w,'altura':h,'area':area,'valor_unitario':v,'valor_total':total,'preco_minimo':minimum,'acabamento':str(x.get('acabamento','')),'observacoes':str(x.get('observacoes',''))})
   dv=max(0,float(d.get('desconto_valor',0) or 0)); dp=max(0,min(100,float(d.get('desconto_percentual',0) or 0))); total=max(0,subtotal-dv-subtotal*dp/100); paid=max(0,float(d.get('valor_pago',0) or 0))
   v={k:(d.get(k) or None) for k in ['cliente_id','loja_id','vendedor_id','origem_orcamento_id','prazo_entrega','forma_pagamento','data_vencimento','observacoes','criado_por']}; v.update({'data_pedido':str(d.get('data_pedido') or datetime.now().date()),'status':status,'subtotal':subtotal,'desconto_valor':dv,'desconto_percentual':dp,'total':total,'valor_pago':paid,'saldo':total-paid,'quantidade_parcelas':int(d.get('quantidade_parcelas') or 1),'cancelado_em':d.get('cancelado_em'),'motivo_cancelamento':d.get('motivo_cancelamento')})
   return v,out

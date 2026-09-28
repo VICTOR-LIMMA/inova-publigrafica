@@ -21,6 +21,7 @@
       descricao: field(row, ['descricao', 'detalhes']),
       unidade_venda: field(row, ['unidade_venda', 'unidade', 'unidade_de_venda']),
       preco_padrao: field(row, ['preco_padrao', 'preco', 'valor', 'valor_padrao']),
+      preco_minimo: field(row, ['preco_minimo', 'valor_minimo', 'minimo_por_peca']),
       permite_medida: field(row, ['permite_medida', 'permite_informar_medidas', 'medidas']),
       ativo: field(row, ['ativo', 'cadastro_ativo']),
     }));
@@ -64,7 +65,7 @@
     if (!card) return;
     const box = document.createElement('section');
     box.className = 'product-import'; box.id = 'productImportBox';
-    box.innerHTML = `<h3>Importar produtos por planilha</h3><p>Envie Excel (.xlsx) ou CSV. Colunas: <b>Nome</b>, <b>Categoria</b>, Descrição, Unidade, Preço padrão, Permite medida e Ativo.</p><div class="product-import-controls"><input id="productImportFile" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><button class="mini-btn" type="button" id="productImportButton" disabled>Importar produtos</button></div><div id="productImportResult" aria-live="polite"></div>`;
+    box.innerHTML = `<h3>Importar produtos por planilha</h3><p>Envie Excel (.xlsx) ou CSV. Colunas: <b>Nome</b>, <b>Categoria</b>, Descrição, Unidade, Preço padrão (por m² se aplicável), <b>Preço mínimo</b> (obrigatório para produtos por m²), Permite medida e Ativo.</p><div class="product-import-controls"><input id="productImportFile" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><button class="mini-btn" type="button" id="productImportButton" disabled>Importar produtos</button></div><div id="productImportResult" aria-live="polite"></div>`;
     card.append(box);
     const input = box.querySelector('#productImportFile'), button = box.querySelector('#productImportButton'), result = box.querySelector('#productImportResult');
     input.addEventListener('change', () => { button.disabled = !input.files?.[0]; result.innerHTML = ''; });

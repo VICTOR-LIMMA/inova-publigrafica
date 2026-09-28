@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -166,11 +167,18 @@ class CatalogService:
             price = float(data.get("preco_padrao", 0))
         except (TypeError, ValueError) as error:
             raise ValidationError("O preço padrão é inválido.") from error
-        if price < 0:
+        if not math.isfinite(price) or price < 0:
             raise ValidationError("O preço padrão não pode ser negativo.")
+        try:
+            minimum = float(data.get("preco_minimo", 0) if unit == "metro_quadrado" else 0)
+        except (TypeError, ValueError) as error:
+            raise ValidationError("Informe o preço mínimo por peça do produto vendido por m².") from error
+        if unit == "metro_quadrado" and (not math.isfinite(minimum) or minimum <= 0):
+            raise ValidationError("Informe um preço mínimo por peça maior que zero para o produto vendido por m².")
         return {
             "categoria_id": category_id, "nome": self._required(data, "nome"), "descricao": self._text(data, "descricao"),
-            "unidade_venda": unit, "preco_padrao": price, "permite_medida": self._boolean(data.get("permite_medida", False)),
+            "unidade_venda": unit, "preco_padrao": price, "preco_minimo": minimum,
+            "permite_medida": self._boolean(data.get("permite_medida", False)),
             "ativo": self._active(data),
         }
 
@@ -206,6 +214,7 @@ class CatalogService:
             "descricao": self._import_text(data, "descricao"),
             "unidade_venda": unit,
             "preco_padrao": price,
+            "preco_minimo": self._import_price(data.get("preco_minimo", 0)) if unit == "metro_quadrado" else 0,
             "permite_medida": allows_measurement,
             "ativo": active,
         }

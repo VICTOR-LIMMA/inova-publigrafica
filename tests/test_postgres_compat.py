@@ -4,10 +4,26 @@ import tempfile
 from pathlib import Path
 
 from backend.database import _postgres_sql, initialize, MIGRATIONS
-from backend.migrations import sequence_seed_v013, quick_sales_client_link_v014
+from backend.migrations import sequence_seed_v013, quick_sales_client_link_v014, product_minimum_v015
 
 
 class PostgresCompatibilityTest(unittest.TestCase):
+    def test_preco_minimo_preserva_produtos_existentes(self):
+        self.assertIn(product_minimum_v015, MIGRATIONS)
+        self.assertTrue(product_minimum_v015.RUN_ON_POSTGRES)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'teste.db'
+            initialize(path)
+            with sqlite3.connect(path) as connection:
+                connection.execute("INSERT INTO categorias (id,nome) VALUES ('c','Banners')")
+                connection.execute("INSERT INTO produtos (id,categoria_id,nome,unidade_venda,preco_padrao) VALUES ('p','c','Lona','metro_quadrado',100)")
+                product_minimum_v015.downgrade(connection)
+                product_minimum_v015.upgrade(connection)
+                self.assertEqual(connection.execute("SELECT preco_minimo FROM produtos WHERE id='p'").fetchone()[0], 45)
+                connection.execute("UPDATE produtos SET preco_minimo=70 WHERE id='p'")
+                with self.assertRaises(ValueError):
+                    product_minimum_v015.downgrade(connection)
+
     def test_converte_placeholders_sqlite_e_nomeados(self):
         self.assertEqual(_postgres_sql("SELECT * FROM clientes WHERE id = ?"), "SELECT * FROM clientes WHERE id = %s")
         self.assertEqual(
