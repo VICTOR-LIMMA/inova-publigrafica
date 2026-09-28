@@ -21,6 +21,8 @@
           inicio = document.getElementById('dashStart').value;
           fim = document.getElementById('dashEnd').value;
         }
+        document.getElementById('dashStart').value = inicio;
+        document.getElementById('dashEnd').value = fim;
         window.publigrafDashboardPeriod = {inicio, fim};
         const response = await fetch(`/api/dashboard?inicio=${encodeURIComponent(inicio)}&fim=${encodeURIComponent(fim)}`);
         if (!response.ok) throw new Error();

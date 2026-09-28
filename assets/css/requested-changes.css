@@ -32,6 +32,37 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 .quick-client-name[hidden] { display: none; }
 .quick-client-name input { width: 100%; }
 .quick-client-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* Seletor confirmado de data e mês, compartilhado por filtros e formulários. */
+.confirmed-date-field { position: relative; display: inline-flex; align-items: center; min-width: 0; width: 150px; vertical-align: middle; }
+.field .confirmed-date-field, .quick-client-name .confirmed-date-field { width: 100%; }
+.delivery-month-controls .confirmed-date-field { flex: 1; width: 165px; }
+.confirmed-date-field input[type="date"], .confirmed-date-field input[type="month"] { box-sizing: border-box; width: 100%; min-width: 0; padding-right: 42px !important; cursor: pointer; }
+.confirmed-date-field input::-webkit-calendar-picker-indicator { display: none; }
+.confirmed-date-trigger { position: absolute; right: 4px; top: 50%; display: grid; place-items: center; width: 34px; height: 34px; padding: 6px; transform: translateY(-50%); border: 0; border-radius: 7px; background: transparent; color: #4b5563; cursor: pointer; }
+.confirmed-date-trigger:hover, .confirmed-date-trigger:focus-visible { background: #f1eeff; color: #5231cc; outline: 2px solid #d0c6ff; }
+.confirmed-date-trigger svg { width: 19px; height: 19px; }
+.confirmed-date-popover { position: fixed; z-index: 100000; box-sizing: border-box; width: min(316px, calc(100vw - 20px)); max-height: calc(100vh - 20px); overflow-y: auto; padding: 14px; border: 1px solid #dfe4ec; border-radius: 13px; background: #fff; box-shadow: 0 18px 45px rgba(17,24,39,.22); color: #111827; font: 500 13px Poppins, Arial, sans-serif; }
+.confirmed-date-popover button, .confirmed-date-popover select, .confirmed-date-popover input { box-sizing: border-box; min-height: 34px; border: 1px solid #dfe4ec; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+.confirmed-date-popover button { cursor: pointer; }
+.confirmed-date-popover button:disabled { opacity: .4; cursor: default; }
+.confirmed-date-popover button:not(:disabled):hover, .confirmed-date-popover button:focus-visible { border-color: #6d42f5; outline: none; }
+.confirmed-date-header { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 12px; }
+.confirmed-date-header > button { width: 34px; flex: none; font-size: 21px; line-height: 1; }
+.confirmed-date-header select { flex: 1; min-width: 0; padding: 0 4px; }
+.confirmed-date-header input { width: 69px; padding: 0 3px; text-align: center; }
+.confirmed-date-header > span { flex: 1; }
+.confirmed-date-weekdays, .confirmed-date-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.confirmed-date-weekdays { margin-bottom: 4px; color: #667085; font-size: 10px; }
+.confirmed-date-weekdays span { padding: 6px 0; }
+.confirmed-date-days button { min-height: 34px; padding: 3px 0; border-color: transparent; }
+.confirmed-date-days button.today { border-color: #ffd200; }
+.confirmed-date-days button.selected, .confirmed-date-months button.selected { border-color: #6d42f5; background: #6d42f5; color: #fff; }
+.confirmed-date-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.confirmed-date-months button { min-height: 42px; }
+.confirmed-date-actions { display: flex; justify-content: space-between; gap: 5px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf0f4; }
+.confirmed-date-actions button { padding: 4px 9px; font-size: 12px; }
+.confirmed-date-actions .confirmed-date-apply { border-color: #6d42f5; background: #6d42f5; color: #fff; font-weight: 600; }
+@media print { .confirmed-date-trigger, .confirmed-date-popover { display: none !important; } }
 @media (max-width: 1500px) {
   #dashContent .dashboard-metrics .dashboard-status-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

@@ -15,8 +15,9 @@
     if(!head||head.querySelector('#dashStatusFilter'))return;
     const title=head.querySelector('h2');if(!title||title.textContent.trim()!=='Dashboard')return;
     const select=document.createElement('select');select.id='dashStatusFilter';select.className='mini-btn';select.setAttribute('aria-label','Filtrar pedidos por status');select.innerHTML=statuses.map(status=>`<option value="${status}">${status||'Todos os status'}</option>`).join('');
+    select.value=selected;
     head.querySelector('div')?.prepend(select);
-    select.onchange=()=>{selected=select.value;const active=head.querySelector('[data-period="7"]')||head.querySelector('[data-period="30"]');active?.click()};
+    select.onchange=()=>{selected=select.value;head.querySelector('#dashApply')?.click()};
   }
   new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>setInterval(mount,400));
 })();
