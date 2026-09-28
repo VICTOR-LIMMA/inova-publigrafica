@@ -109,11 +109,11 @@
   function bindEvents(view) {
     view.querySelector('#orderDetailBack')?.addEventListener('click', () => window.openDocumentPage?.('Pedido'));
     view.querySelector('#orderDetailEdit')?.addEventListener('click', () => {
-      window.openDocumentPage?.('Pedido', { reserveNumber: false });
+      window.openDocumentPage?.('Pedido');
       setTimeout(() => window.openDocumentEditor?.(current), 0);
     });
     view.querySelector('#orderDetailPrint')?.addEventListener('click', () => {
-      window.openDocumentPage?.('Pedido', { reserveNumber: false });
+      window.openDocumentPage?.('Pedido');
       setTimeout(() => { window.openDocumentEditor?.(current); window.print(); }, 80);
     });
     view.querySelector('#orderDetailStatus')?.addEventListener('change', event => save(doc => { doc.status = event.target.value; }, 'Status salvo automaticamente.'));

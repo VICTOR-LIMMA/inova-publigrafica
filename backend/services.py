@@ -42,19 +42,14 @@ class RecordService:
         number = data.get("numero", data.get("number"))
         if not isinstance(record_id, str) or not record_id.strip():
             raise ValidationError("O campo 'id' é obrigatório.")
-        if number is None or str(number).strip() == "":
-            raise ValidationError("O campo 'numero' é obrigatório.")
-        if len(record_id) > 200 or len(str(number)) > 100:
+        has_number = number is not None and str(number).strip() != ""
+        if len(record_id) > 200 or (has_number and len(str(number)) > 100):
             raise ValidationError("Identificador ou número inválido.")
-        numeric_number = self._number_as_integer(number)
+        numeric_number = self._number_as_integer(number) if has_number else None
         sequence_type = self._sequence_type(category, data)
 
         timestamp = datetime.now(timezone.utc).isoformat()
         data["atualizadoEm"] = timestamp
-        try:
-            payload = json.dumps(data, ensure_ascii=False)
-        except (TypeError, ValueError) as error:
-            raise ValidationError("Os dados não podem ser convertidos para JSON.") from error
         client = self._client_name(category, data)
 
         with database_connection(self.database_path) as connection:
@@ -62,6 +57,12 @@ class RecordService:
             existing = connection.execute(
                 "SELECT categoria, numero, dados_json FROM registros WHERE id = ?", (record_id,)
             ).fetchone()
+            if not has_number:
+                if existing is not None:
+                    raise ValidationError("O número de um registro existente é obrigatório.")
+                number = self.sequences.allocate(connection, sequence_type)
+                numeric_number = int(number)
+                data["number"] = number
             previous_document = None
             if existing is not None and category == "documento":
                 try:
@@ -83,7 +84,6 @@ class RecordService:
                     data["criadoPor"] = {
                         "id": actor.get("id"), "nome": actor.get("nome"), "login": actor.get("login"),
                     }
-                payload = json.dumps(data, ensure_ascii=False)
             must_check_duplicate = existing is None
             if existing is not None:
                 if existing["categoria"] != category:
@@ -100,7 +100,12 @@ class RecordService:
                 if any(self._sequence_type(category, row["dados_json"]) == sequence_type for row in duplicate_rows):
                     raise ValidationError("Este número já está em uso para este tipo de documento.")
 
-            self.sequences.register_existing(connection, sequence_type, numeric_number)
+            if has_number:
+                self.sequences.register_existing(connection, sequence_type, numeric_number)
+            try:
+                payload = json.dumps(data, ensure_ascii=False)
+            except (TypeError, ValueError) as error:
+                raise ValidationError("Os dados não podem ser convertidos para JSON.") from error
             connection.execute(
                 """
                 INSERT INTO registros (id, categoria, numero, cliente, status, atualizado_em, dados_json)

@@ -111,6 +111,55 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(len(documents), 1)
         self.assertEqual(documents[0]["numero"], "000001")
 
+    def test_numero_do_pedido_e_criado_somente_quando_salva(self):
+        deadline = (date.today() + timedelta(days=2)).isoformat()
+        payload = self.document("pedido-sem-numero")
+        payload.pop("numero")
+        payload.update({"tipo": "Pedido", "prazoEntrega": deadline, "status": "Enviar para produção"})
+        with sqlite3.connect(self.auth.path) as connection:
+            self.assertEqual(connection.execute("SELECT proximo_numero FROM sequencias WHERE tipo='pedido'").fetchone()[0], 1)
+
+        invalid = dict(payload, id="pedido-sem-prazo", prazoEntrega="")
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/documentos", "POST", invalid)
+        self.assertEqual(error.exception.code, 400)
+        with sqlite3.connect(self.auth.path) as connection:
+            self.assertEqual(connection.execute("SELECT proximo_numero FROM sequencias WHERE tipo='pedido'").fetchone()[0], 1)
+
+        _, first = self.request("/api/documentos", "POST", payload)
+        self.assertEqual(first["number"], "000001")
+        self.assertEqual(first["id"], "pedido-sem-numero")
+        _, second = self.request("/api/documentos", "POST", dict(payload, id="outro-pedido", number=None))
+        self.assertEqual(second["number"], "000002")
+        _, edited = self.request("/api/documentos", "POST", dict(first, status="Produção"))
+        self.assertEqual(edited["number"], "000001")
+        _, documents = self.request("/api/documentos")
+        self.assertEqual(len(documents), 2)
+
+    def test_salvar_sem_numero_reserva_sequencias_independentes(self):
+        budget = self.document("orcamento-automatico")
+        budget.pop("numero")
+        budget["tipo"] = "Orçamento"
+        _, saved_budget = self.request("/api/documentos", "POST", budget)
+        self.assertEqual(saved_budget["number"], "000001")
+        order = dict(budget, id="pedido-automatico", tipo="Pedido", prazoEntrega=date.today().isoformat())
+        _, saved_order = self.request("/api/documentos", "POST", order)
+        self.assertEqual(saved_order["number"], "000001")
+        with self.assertRaises(HTTPError) as error:
+            self.request("/api/documentos", "POST", dict(saved_order, number=None))
+        self.assertEqual(error.exception.code, 400)
+
+    def test_pedidos_sem_numero_em_paralelo_nao_repetem_numero(self):
+        deadline = date.today().isoformat()
+
+        def save_order(index):
+            payload = {"id": f"pedido-paralelo-{index}", "tipo": "Pedido", "prazoEntrega": deadline}
+            return self.request("/api/documentos", "POST", payload)[1]["number"]
+
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            numbers = list(executor.map(save_order, range(12)))
+        self.assertEqual(sorted(numbers), [f"{number:06d}" for number in range(1, 13)])
+
     def test_pedido_principal_exige_prazo_e_aparece_na_agenda(self):
         payload = self.document("pedido-com-entrega")
         deadline = date.today() + timedelta(days=2)
@@ -300,6 +349,12 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(status, 201); self.assertEqual(copied["numero"], "000002")
         _, cancelled = self.request(f"/api/pedidos/{created['id']}/cancelar", "POST", {"motivo_cancelamento":"Cliente desistiu"})
         self.assertEqual(cancelled["status"], "Cancelado"); self.assertTrue(cancelled["cancelado_em"])
+
+    def test_pedidos_vendidos_em_paralelo_recebem_numeros_distintos(self):
+        payload = {"itens": [{"descricao": "Banner", "quantidade": 1, "valor_unitario": 50}]}
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            numbers = list(executor.map(lambda _: self.request("/api/pedidos", "POST", payload)[1]["numero"], range(10)))
+        self.assertEqual(sorted(numbers), [f"{number:06d}" for number in range(1, 11)])
 
     def test_producao_so_altera_status_e_historico_registra_usuario(self):
         payload={"status":"Aprovado","itens":[{"descricao":"Placa","quantidade":1,"unidade":"unidade","valor_unitario":50}]}

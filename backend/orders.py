@@ -33,7 +33,9 @@ class OrderService:
   with database_connection(self.path) as c:
    c.execute('BEGIN IMMEDIATE')
    if new:
-    num=c.execute('SELECT proximo_numero FROM sequencia_pedidos WHERE id=1').fetchone()[0]; c.execute('UPDATE sequencia_pedidos SET proximo_numero=? WHERE id=1',(num+1,)); values['numero']=f'{num:06d}'; values['criado_em']=now
+    allocated=c.execute('UPDATE sequencia_pedidos SET proximo_numero=proximo_numero+1 WHERE id=1 AND proximo_numero<=999999 RETURNING proximo_numero-1 AS numero').fetchone()
+    if allocated is None: raise ValidationError('Não foi possível gerar o número do pedido.')
+    values['numero']=f'{allocated["numero"]:06d}'; values['criado_em']=now
    else:
     old=c.execute('SELECT * FROM pedidos WHERE id=?',(id,)).fetchone()
     if not old: raise ValidationError('Pedido não encontrado.')

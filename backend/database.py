@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from .migrations import auth_v004, catalog_v002, dashboard_indexes_v007, number_sequences_v001, order_statuses_v011, payments_v006, production_history_v005, quick_sales_cancellation_v010, quick_sales_customer_v012, quick_sales_payments_v009, quick_sales_v008, sales_orders_v003
+from .migrations import auth_v004, catalog_v002, dashboard_indexes_v007, number_sequences_v001, order_statuses_v011, payments_v006, production_history_v005, quick_sales_cancellation_v010, quick_sales_customer_v012, quick_sales_payments_v009, quick_sales_v008, sales_orders_v003, sequence_seed_v013
 
 
 SCHEMA = """
@@ -47,7 +47,7 @@ CREATE INDEX IF NOT EXISTS idx_clientes_nome ON clientes(nome); CREATE INDEX IF 
 CREATE INDEX IF NOT EXISTS idx_usuarios_loja ON usuarios(loja_id); CREATE INDEX IF NOT EXISTS idx_sessoes_token ON sessoes(token_hash); CREATE INDEX IF NOT EXISTS idx_pedidos_numero ON pedidos(numero); CREATE INDEX IF NOT EXISTS idx_pedidos_status_data ON pedidos(status,data_pedido); CREATE INDEX IF NOT EXISTS idx_pedido_itens_pedido ON pedido_itens(pedido_id); CREATE INDEX IF NOT EXISTS idx_historico_pedidos_pedido ON historico_pedidos(pedido_id,criado_em DESC); CREATE INDEX IF NOT EXISTS idx_pagamentos_pedido ON pagamentos(pedido_id); CREATE INDEX IF NOT EXISTS idx_pagamentos_data ON pagamentos(data_pagamento); CREATE INDEX IF NOT EXISTS idx_pedidos_data_loja ON pedidos(data_pedido,loja_id); CREATE INDEX IF NOT EXISTS idx_pedidos_prazo_status ON pedidos(prazo_entrega,status); CREATE INDEX IF NOT EXISTS idx_pagamentos_data_valido ON pagamentos(data_pagamento,cancelado_em); CREATE INDEX IF NOT EXISTS idx_vendas_rapidas_data ON vendas_rapidas(data_venda DESC); CREATE INDEX IF NOT EXISTS idx_vendas_rapidas_usuario ON vendas_rapidas(usuario_id,data_venda DESC); CREATE INDEX IF NOT EXISTS idx_vendas_rapidas_loja_data ON vendas_rapidas(loja,data_venda DESC); CREATE INDEX IF NOT EXISTS idx_vendas_rapidas_pagamentos_venda ON vendas_rapidas_pagamentos(venda_rapida_id); CREATE INDEX IF NOT EXISTS idx_vendas_rapidas_cancelamento ON vendas_rapidas(cancelado_em);
 """
 
-MIGRATIONS = (number_sequences_v001, catalog_v002, sales_orders_v003, auth_v004, production_history_v005, payments_v006, dashboard_indexes_v007, quick_sales_v008, quick_sales_payments_v009, quick_sales_cancellation_v010, order_statuses_v011, quick_sales_customer_v012)
+MIGRATIONS = (number_sequences_v001, catalog_v002, sales_orders_v003, auth_v004, production_history_v005, payments_v006, dashboard_indexes_v007, quick_sales_v008, quick_sales_payments_v009, quick_sales_cancellation_v010, order_statuses_v011, quick_sales_customer_v012, sequence_seed_v013)
 
 
 def is_postgres(target: Path | str) -> bool:

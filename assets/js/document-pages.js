@@ -55,10 +55,10 @@
     window.lucide?.createIcons();
   }
 
-  window.openDocumentPage = function (type, { reserveNumber = true } = {}) {
+  window.openDocumentPage = function (type) {
     if (!pages[type]) return;
     document.querySelector('.tab[data-tab="orcamento"]')?.click();
-    window.startNewDocument?.(type, reserveNumber);
+    window.startNewDocument?.(type);
     const select = document.getElementById('fTipo');
     if (select) {
       select.disabled = false;

@@ -835,8 +835,8 @@
   let itemSeq = 0;
   let currentDocNumber = null;
   let currentDocId = null;
+  let draftDocId = 'doc-' + crypto.randomUUID();
   let currentCreator = null;
-  let pendingNumberRequest = null;
   let docsCache = [];
   const budgetStatuses = ['Aguardando aprovação', 'Aprovado'];
   const orderStatuses = ['Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
@@ -996,34 +996,7 @@
     renderItems();
   });
 
-  function documentSequenceType(){
-    return els.tipo.value === 'Pedido' ? 'pedido' : 'orcamento';
-  }
-
-  async function requestNewDocumentNumber(){
-    const sequenceType = documentSequenceType();
-    currentDocNumber = null;
-    els.docNum.textContent = 'Nº ...';
-    const request = api('/api/sequencias/' + sequenceType + '/proximo', {
-      method:'POST', body:JSON.stringify({})
-    });
-    pendingNumberRequest = request;
-    try{
-      const allocation = await request;
-      if(pendingNumberRequest !== request) return null;
-      currentDocNumber = allocation.numero;
-      els.docNum.textContent = 'Nº ' + allocation.numero;
-      return allocation.numero;
-    }catch{
-      if(pendingNumberRequest === request) showToast('Não foi possível obter um novo número');
-      return null;
-    }finally{
-      if(pendingNumberRequest === request) pendingNumberRequest = null;
-    }
-  }
-
-  function resetForm(keepNumber){
-    pendingNumberRequest = null;
+  function resetForm(){
     items = [];
     itemSeq = 0;
     els.nome.value = '';
@@ -1042,14 +1015,13 @@
     els.tipo.value = window.publigrafDocumentType || 'Orçamento';
     els.data.value = todayISO();
     currentDocId = null;
+    draftDocId = 'doc-' + crypto.randomUUID();
     currentCreator = null;
     document.getElementById('btnDuplicar').disabled = true;
     document.getElementById('documentView').dataset.editing = 'false';
     renderItems();
-    if(!keepNumber){
-      currentDocNumber = null;
-      els.docNum.textContent = 'Nº a definir';
-    }
+    currentDocNumber = null;
+    els.docNum.textContent = 'Nº a definir';
   }
 
   function collectDoc(){
@@ -1065,7 +1037,7 @@
       els.status.value = status;
     }
     return {
-      id: currentDocId || 'doc-' + documentSequenceType() + '-' + String(currentDocNumber).padStart(6,'0'),
+      id: currentDocId || draftDocId,
       number: currentDocNumber,
       tipo: els.tipo.value,
       data: els.data.value,
@@ -1088,7 +1060,6 @@
   }
 
   function loadDoc(doc){
-    pendingNumberRequest = null;
     currentDocId = doc.id;
     currentCreator = doc.criadoPor || null;
     document.getElementById('btnDuplicar').disabled = doc.tipo !== 'Orçamento';
@@ -1194,13 +1165,12 @@
     }
   });
 
-  window.startNewDocument = function(type = window.publigrafDocumentType || 'Orçamento', reserveNumber = true){
-    resetForm(false);
+  window.startNewDocument = function(type = window.publigrafDocumentType || 'Orçamento'){
+    resetForm();
     els.tipo.value = type;
     renderItems();
     if(type === 'Pedido'){
       els.status.value = 'Enviar para produção';
-      if(reserveNumber) requestNewDocumentNumber();
     }
   };
   document.getElementById('btnNovo').addEventListener('click', ()=>{
@@ -1208,10 +1178,12 @@
     showToast('Novo documento iniciado');
   });
 
-  document.getElementById('btnSalvar').addEventListener('click', async ()=>{
-    if(pendingNumberRequest) await pendingNumberRequest.catch(()=>{});
-    if(!currentDocNumber) await requestNewDocumentNumber();
-    if(currentDocNumber) await doSave();
+  const saveButton = document.getElementById('btnSalvar');
+  saveButton.addEventListener('click', async ()=>{
+    if(saveButton.disabled) return;
+    saveButton.disabled = true;
+    try{ await doSave(); }
+    finally{ saveButton.disabled = false; }
   });
 
   async function doSave(){
@@ -1224,10 +1196,12 @@
     try{
       const saved = await api('/api/documentos', {method:'POST', body:JSON.stringify(doc)});
       currentDocId = saved.id;
+      currentDocNumber = saved.number || saved.numero;
+      els.docNum.textContent = 'Nº ' + String(currentDocNumber).padStart(6,'0');
       currentCreator = saved.criadoPor || null;
       document.getElementById('documentView').dataset.editing = 'true';
       document.getElementById('btnDuplicar').disabled = saved.tipo !== 'Orçamento';
-      showToast(doc.tipo === 'Pedido' ? 'Pedido salvo' : 'Orçamento salvo');
+      showToast((doc.tipo === 'Pedido' ? 'Pedido' : 'Orçamento') + ' Nº ' + currentDocNumber + ' salvo');
       await refreshHistory();
       document.dispatchEvent(new Event('publigraf:documents-changed'));
       return true;
@@ -1265,7 +1239,7 @@
     doc.prazoEntrega = deadline;
     try{
       const order = await api('/api/documentos/' + encodeURIComponent(currentDocId) + '/converter-pedido', {method:'POST', body:JSON.stringify(doc)});
-      window.openDocumentPage?.('Pedido', {reserveNumber:false});
+      window.openDocumentPage?.('Pedido');
       loadDoc(order);
       await refreshHistory();
       document.dispatchEvent(new Event('publigraf:documents-changed'));

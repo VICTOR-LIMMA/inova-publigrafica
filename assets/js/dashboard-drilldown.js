@@ -92,7 +92,7 @@
             const docs = await response.json();
             const budget = docs.find(doc => doc.id === button.dataset.openBudgetDocument);
             if (!budget) throw new Error();
-            window.openDocumentPage?.('Orçamento', { reserveNumber: false });
+            window.openDocumentPage?.('Orçamento');
             window.openDocumentEditor?.(budget);
           } catch (_) {
             section.querySelector('.metric-details-head p').textContent = 'Não foi possível abrir este orçamento.';

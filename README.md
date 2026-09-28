@@ -81,7 +81,10 @@ $env:PUBLIGRAF_PORT = "8001"
 python server.py
 ```
 
-Os próximos números são solicitados por `POST /api/sequencias/orcamento/proximo`,
+Orçamentos e pedidos novos recebem o número no servidor ao salvar em
+`POST /api/documentos`. A numeração e o registro são confirmados juntos;
+abrir ou fechar o formulário não consome números. Clientes antigos ainda podem
+enviar um número reservado pelas rotas `POST /api/sequencias/orcamento/proximo`,
 `POST /api/sequencias/pedido/proximo` e `POST /api/sequencias/os/proximo`.
 
 Os cadastros usam as rotas paginadas `/api/clientes`, `/api/categorias` e
