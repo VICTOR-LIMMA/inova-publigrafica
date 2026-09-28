@@ -79,7 +79,7 @@
     if (!host) return;
     const monthInput = host.querySelector('#deliveryMonth');
     const content = host.querySelector('#deliveryAgendaContent');
-    content.innerHTML = '<div class="loading-state">Carregando agenda de produtos...</div>';
+    content.innerHTML = '<div class="loading-state">Carregando agenda de pedidos...</div>';
     try {
       const response = await fetch(`/api/agenda-entregas?mes=${encodeURIComponent(month)}`);
       if (!response.ok) throw new Error();
@@ -97,7 +97,7 @@
     const host = document.getElementById('catalogView');
     if (!host) return;
     const currentMonth = localDate().slice(0, 7);
-    host.innerHTML = `<section class="catalog-card full delivery-agenda"><div class="catalog-head delivery-agenda-head"><div><h2>Agenda de produtos</h2><p>Veja apenas os produtos que ainda estão pendentes por data de entrega.</p></div><div class="delivery-month-controls"><button type="button" class="mini-btn" id="deliveryPrevious" aria-label="Mês anterior">‹</button><input id="deliveryMonth" type="month" value="${currentMonth}" aria-label="Mês da agenda"><button type="button" class="mini-btn" id="deliveryNext" aria-label="Próximo mês">›</button></div></div><div id="deliveryAgendaContent"></div></section>`;
+    host.innerHTML = `<section class="catalog-card full delivery-agenda"><div class="catalog-head delivery-agenda-head"><div><h2>Agenda de pedidos</h2><p>Consulte os pedidos com entrega pendente por data de entrega.</p></div><div class="delivery-month-controls"><button type="button" class="mini-btn" id="deliveryPrevious" aria-label="Mês anterior">‹</button><input id="deliveryMonth" type="month" value="${currentMonth}" aria-label="Mês da agenda"><button type="button" class="mini-btn" id="deliveryNext" aria-label="Próximo mês">›</button></div></div><div id="deliveryAgendaContent"></div></section>`;
     const input = host.querySelector('#deliveryMonth');
     host.querySelector('#deliveryPrevious').onclick = () => loadAgenda(moveMonth(input.value, -1));
     host.querySelector('#deliveryNext').onclick = () => loadAgenda(moveMonth(input.value, 1));
