@@ -37,37 +37,122 @@
     const panel=actionPanel(host,`<div class="catalog-head"><div><h2>Receber valor restante</h2><p>Saldo atual: <strong>${money(sale.saldo)}</strong></p></div></div><form class="catalog-form" id="quickReceiveForm"><div class="field"><label for="quickReceiveValue">Valor recebido</label><input id="quickReceiveValue" name="valor" type="number" min="0.01" max="${sale.saldo}" step="0.01" value="${sale.saldo}" required></div><div class="field"><label for="quickReceiveMethod">Forma de pagamento</label><select id="quickReceiveMethod" name="forma_pagamento" required>${methodsOptions()}</select></div><div class="field full"><button class="btn btn-primary" type="submit">Registrar pagamento</button></div></form>`);
     panel.querySelector('form').onsubmit=async event=>{event.preventDefault();try{await request(`/api/vendas-rapidas/${encodeURIComponent(saleId)}/pagamentos`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))});toast('Pagamento registrado.');panel.remove();await renderList(host)}catch(error){toast(error.message)}};
   }
-  function chooseClient(){
-    let dialog=document.getElementById('quickClientDialog');
+  function chooseSeller(attendants, selectedId){
+    let dialog=document.getElementById('quickSellerDialog');
     if(!dialog){
       dialog=document.createElement('dialog');
-      dialog.id='quickClientDialog';
+      dialog.id='quickSellerDialog';
       dialog.className='quick-client-dialog';
-      dialog.innerHTML='<h2>Cliente da venda</h2><p>Escolha como identificar esta venda rápida.</p><form><div class="quick-client-options"><label><input type="radio" name="client_choice" value="balcao" checked> Cliente Balcão</label><label><input type="radio" name="client_choice" value="nome"> Informar nome do cliente</label></div><label class="quick-client-name" hidden>Nome do cliente<input name="cliente_nome" maxlength="120" autocomplete="name"></label><div class="quick-client-actions"><button type="button" class="btn" data-cancel>Cancelar</button><button type="submit" class="btn btn-primary">Confirmar venda</button></div></form>';
+      dialog.innerHTML='<h2>Quem fez o atendimento?</h2><p>Selecione um usuário cadastrado e ativo.</p><form><div class="quick-client-options" data-seller-options></div><div class="quick-client-actions"><button type="button" class="btn" data-cancel>Cancelar</button><button type="submit" class="btn btn-primary">Selecionar atendimento</button></div></form>';
       document.body.append(dialog);
     }
     const form=dialog.querySelector('form');
-    const nameField=form.querySelector('.quick-client-name');
-    const nameInput=form.elements.namedItem('cliente_nome');
-    form.reset();nameField.hidden=true;nameInput.required=false;
+    form.querySelector('[data-seller-options]').innerHTML=attendants.map(person=>`<label><input type="radio" name="seller_choice" value="${escape(person.id)}" ${person.id===selectedId?'checked':''} required> ${escape(person.nome)}</label>`).join('');
     return new Promise(resolve=>{
       let settled=false;
       const finish=value=>{if(settled)return;settled=true;dialog.close();resolve(value)};
-      form.onchange=()=>{
-        const named=form.elements.namedItem('client_choice').value==='nome';
-        nameField.hidden=!named;nameInput.required=named;
-        if(named)nameInput.focus();
-      };
       form.onsubmit=event=>{
         event.preventDefault();
-        const name=form.elements.namedItem('client_choice').value==='nome' ? nameInput.value.trim() : 'Cliente Balcão';
-        if(!name){nameInput.focus();return;}
-        finish(name);
+        finish(attendants.find(person=>person.id===form.elements.namedItem('seller_choice')?.value)||null);
       };
       form.querySelector('[data-cancel]').onclick=()=>finish(null);
       dialog.oncancel=event=>{event.preventDefault();finish(null)};
       dialog.onclose=()=>{if(!settled){settled=true;resolve(null)}};
       dialog.showModal();
+    });
+  }
+
+  function chooseClient(previous){
+    let dialog=document.getElementById('quickClientDialog');
+    if(!dialog){
+      dialog=document.createElement('dialog');
+      dialog.id='quickClientDialog';
+      dialog.className='quick-client-dialog';
+      dialog.innerHTML=`<h2>Cliente da venda</h2><p>Cliente Balcão fica selecionado por padrão.</p>
+        <form><div class="quick-client-options">
+          <label><input type="radio" name="client_choice" value="balcao" checked> Cliente Balcão</label>
+          <label><input type="radio" name="client_choice" value="cadastrado"> Escolher cliente cadastrado</label>
+          <label><input type="radio" name="client_choice" value="novo"> Cadastrar novo cliente</label>
+        </div>
+        <div class="quick-client-panel" data-client-registered hidden>
+          <label class="quick-client-name" for="quickClientSearch">Buscar cliente</label>
+          <input id="quickClientSearch" type="search" placeholder="Digite o nome ou telefone" autocomplete="off">
+          <label class="quick-client-name" for="quickClientResults">Clientes encontrados</label>
+          <select id="quickClientResults" size="6" aria-label="Clientes cadastrados"></select>
+          <small id="quickClientSearchHint" aria-live="polite"></small>
+        </div>
+        <div class="quick-client-panel" data-client-new hidden>
+          <label class="quick-client-name">Nome do cliente<input name="nome" maxlength="120" autocomplete="name"></label>
+          <label class="quick-client-name">Tipo<select name="tipo"><option value="fisica">Pessoa física</option><option value="juridica">Pessoa jurídica</option></select></label>
+          <label class="quick-client-name">Telefone (opcional)<input name="telefone" type="tel" autocomplete="tel"></label>
+        </div>
+        <p class="quick-client-error" role="alert" hidden></p>
+        <div class="quick-client-actions"><button type="button" class="btn" data-cancel>Cancelar</button><button type="submit" class="btn btn-primary">Selecionar cliente</button></div></form>`;
+      document.body.append(dialog);
+    }
+    const form=dialog.querySelector('form');
+    const search=dialog.querySelector('#quickClientSearch');
+    const results=dialog.querySelector('#quickClientResults');
+    const hint=dialog.querySelector('#quickClientSearchHint');
+    const errorBox=dialog.querySelector('.quick-client-error');
+    const confirm=form.querySelector('[type="submit"]');
+    let clients=[],requestId=0,timer;
+    form.reset();errorBox.hidden=true;confirm.disabled=false;
+    search.value=previous?.id ? previous.nome : '';
+    form.querySelector(`input[value="${previous?.id?'cadastrado':'balcao'}"]`).checked=true;
+    const error=message=>{errorBox.textContent=message;errorBox.hidden=false};
+    const searchClients=async()=>{
+      const id=++requestId;
+      hint.textContent='Buscando clientes...';
+      try{
+        const page=await request('/api/clientes?por_pagina=100&somente_ativos=1&busca='+encodeURIComponent(search.value.trim()));
+        if(id!==requestId||!dialog.open)return;
+        clients=page.dados.filter(client=>client.ativo);
+        results.innerHTML=clients.map(client=>`<option value="${escape(client.id)}">${escape(client.nome)}${client.telefone?' · '+escape(client.telefone):''}</option>`).join('');
+        results.value=clients.some(client=>client.id===previous?.id)?previous.id:'';
+        if(!results.value)results.selectedIndex=-1;
+        hint.textContent=clients.length ? page.total>100?'Digite o nome para localizar mais clientes.':'Selecione um cliente da lista.' : 'Nenhum cliente ativo encontrado.';
+      }catch(err){if(id===requestId&&dialog.open){clients=[];results.replaceChildren();hint.textContent=err.message}}
+    };
+    const showMode=()=>{
+      const mode=form.elements.namedItem('client_choice').value;
+      dialog.querySelector('[data-client-registered]').hidden=mode!=='cadastrado';
+      dialog.querySelector('[data-client-new]').hidden=mode!=='novo';
+      form.elements.namedItem('nome').required=mode==='novo';
+      errorBox.hidden=true;
+      if(mode==='cadastrado')searchClients();else requestId++;
+    };
+    return new Promise(resolve=>{
+      let settled=false;
+      const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);requestId++;dialog.close();resolve(value)};
+      form.onchange=event=>{if(event.target.name==='client_choice')showMode()};
+      search.oninput=()=>{clearTimeout(timer);timer=setTimeout(searchClients,250)};
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        const mode=form.elements.namedItem('client_choice').value;
+        if(mode==='balcao'){finish({id:null,nome:'Cliente Balcão'});return}
+        if(mode==='cadastrado'){
+          const found=clients.find(client=>client.id===results.value);
+          if(!found){error('Selecione um cliente cadastrado da lista.');return}
+          finish({id:found.id,nome:found.nome});return;
+        }
+        const name=form.elements.namedItem('nome').value.trim();
+        if(!name){error('Informe o nome do novo cliente.');return}
+        confirm.disabled=true;
+        try{
+          const created=await request('/api/clientes',{method:'POST',body:JSON.stringify({
+            nome:name,tipo:form.elements.namedItem('tipo').value,
+            telefone:form.elements.namedItem('telefone').value.trim(),
+          })});
+          finish({id:created.id,nome:created.nome});
+        }catch(err){if(!settled)error(err.message)}
+        finally{confirm.disabled=false}
+      };
+      form.querySelector('[data-cancel]').onclick=()=>finish(null);
+      dialog.oncancel=event=>{event.preventDefault();finish(null)};
+      dialog.onclose=()=>{if(!settled){settled=true;clearTimeout(timer);requestId++;resolve(null)}};
+      dialog.showModal();
+      showMode();
     });
   }
   window.showQuickSales=async function(){
@@ -76,8 +161,20 @@
     let attendants=[];
     try{[currentUser,attendants]=await Promise.all([request('/api/auth/me'),request('/api/atendentes')])}
     catch(error){catalogView.innerHTML=`<section class="catalog-card">${escape(error.message)}</section>`;return}
-    const sellerOptions=attendants.map(person=>`<option value="${escape(person.id)}">${escape(person.nome)}</option>`).join('');
-    catalogView.innerHTML=`<section class="catalog-card"><div class="catalog-head"><div><h2>Nova venda rápida</h2><p>Registre uma venda já paga, sem criar pedido ou documento para o cliente.</p></div></div><form class="catalog-form" id="quickSaleForm"><div class="field full"><label for="quickDescription">Produto ou descrição</label><input class="form-control" id="quickDescription" name="descricao" required placeholder="Ex.: 10 cópias coloridas"></div><input type="hidden" name="loja" value="Loja G1"><div class="field"><label for="quickSeller">Vendedor</label><select class="form-control" id="quickSeller" name="vendedor_id" required>${sellerOptions}</select></div><div class="field"><label for="quickPaid">Valor pago</label><input class="form-control" id="quickPaid" name="valor_pago" type="number" min="0.01" step="0.01" required></div><div class="field"><label for="quickMethod">Forma de pagamento</label><select class="form-control" id="quickMethod" name="forma_pagamento" required>${methodsOptions()}</select></div><div class="field"><label for="quickDate">Data da venda</label><input class="form-control" id="quickDate" name="data_venda" type="date" value="${today()}" required></div><div class="field full"><button class="btn btn-primary" type="submit">Registrar venda rápida</button></div></form></section><section class="catalog-card"><div class="catalog-head"><div><h2>Vendas rápidas registradas</h2><p>Esses lançamentos também aparecem separados no dashboard.</p></div></div><div id="quickSalesList"></div></section>`;
+    const allowedAttendants=currentUser.perfil==='vendedor' ? attendants.filter(person=>person.id===currentUser.id) : attendants;
+    catalogView.innerHTML=`<section class="catalog-card">
+      <div class="catalog-head"><div><h2>Nova venda rápida</h2><p>Registre uma venda já paga, sem criar pedido ou documento para o cliente.</p></div></div>
+      <form class="catalog-form" id="quickSaleForm">
+        <div class="field full"><label for="quickDescription">Produto ou descrição</label><input class="form-control" id="quickDescription" name="descricao" required placeholder="Ex.: 10 cópias coloridas"></div>
+        <input type="hidden" name="loja" value="Loja G1">
+        <div class="field"><label for="quickSellerTrigger">Atendimento</label><button class="quick-sale-selector" type="button" id="quickSellerTrigger" aria-haspopup="dialog">Selecionar atendimento</button></div>
+        <div class="field"><label for="quickClientTrigger">Cliente</label><button class="quick-sale-selector" type="button" id="quickClientTrigger" aria-haspopup="dialog">Cliente Balcão</button></div>
+        <div class="field"><label for="quickPaid">Valor pago</label><input class="form-control" id="quickPaid" name="valor_pago" type="number" min="0.01" step="0.01" required></div>
+        <div class="field"><label for="quickMethod">Forma de pagamento</label><select class="form-control" id="quickMethod" name="forma_pagamento" required>${methodsOptions()}</select></div>
+        <div class="field"><label for="quickDate">Data da venda</label><input class="form-control" id="quickDate" name="data_venda" type="date" value="${today()}" required></div>
+        <div class="field full"><button class="btn btn-primary" type="submit">Registrar venda rápida</button></div>
+      </form>
+    </section><section class="catalog-card"><div class="catalog-head"><div><h2>Vendas rápidas registradas</h2><p>Esses lançamentos também aparecem separados no dashboard.</p></div></div><div id="quickSalesList"></div></section>`;
     const form=document.getElementById('quickSaleForm'),list=document.getElementById('quickSalesList');
     const firstDescription=document.getElementById('quickDescription');
     const descriptionField=firstDescription.closest('.field');
@@ -94,31 +191,47 @@
       input.focus();
     }
     addItemButton.onclick=addExtraItem;
-    const sellerField=form.elements.namedItem('vendedor_id');
-    if(attendants.some(person=>person.id===currentUser.id))sellerField.value=currentUser.id;
-    if(currentUser.perfil==='vendedor')sellerField.disabled=true;
-    if(!attendants.length)form.querySelector('button[type="submit"]').disabled=true;
+    const sellerTrigger=document.getElementById('quickSellerTrigger');
+    const clientTrigger=document.getElementById('quickClientTrigger');
+    let selectedSeller=currentUser.perfil==='vendedor' ? allowedAttendants[0]||null : null;
+    let selectedClient={id:null,nome:'Cliente Balcão'};
+    const showSelections=()=>{
+      sellerTrigger.textContent=selectedSeller?.nome||'Selecionar atendimento';
+      clientTrigger.textContent=selectedClient.nome;
+    };
+    showSelections();
+    sellerTrigger.disabled=!allowedAttendants.length;
+    if(!allowedAttendants.length)form.querySelector('button[type="submit"]').disabled=true;
+    sellerTrigger.onclick=async()=>{
+      const choice=await chooseSeller(allowedAttendants,selectedSeller?.id);
+      if(choice){selectedSeller=choice;showSelections()}
+    };
+    clientTrigger.onclick=async()=>{
+      const choice=await chooseClient(selectedClient);
+      if(choice){selectedClient=choice;showSelections()}
+    };
     form.onsubmit=async event=>{
       event.preventDefault();
       const button=form.querySelector('button[type="submit"]');button.disabled=true;
       try{
         const data=Object.fromEntries(new FormData(form));
-        data.vendedor_id=sellerField.value;
-        if(!data.vendedor_id)throw Error('Cadastre um usuário de Atendimento antes de registrar a venda.');
+        if(!selectedSeller)throw Error('Selecione quem fez o atendimento.');
+        data.vendedor_id=selectedSeller.id;
         const descriptions=[...form.querySelectorAll('#quickDescription,[data-quick-sale-extra]')].map(input=>input.value.trim()).filter(Boolean);
         if(!descriptions.length)throw Error('Informe ao menos um item.');
-        const client=await chooseClient();
-        if(client===null)return;
-        data.cliente_nome=client;
+        data.cliente_id=selectedClient.id;
+        data.cliente_nome=selectedClient.nome;
         data.descricao=descriptions.join(' • ');
         data.valor_vendido=data.valor_pago;
         await request('/api/vendas-rapidas',{method:'POST',body:JSON.stringify(data)});
         toast('Venda rápida registrada.');form.reset();
         form.querySelectorAll('.quick-sale-extra-item').forEach(field=>field.remove());
         form.elements.namedItem('data_venda').value=today();
-        if(attendants.some(person=>person.id===currentUser.id))sellerField.value=currentUser.id;
+        selectedSeller=currentUser.perfil==='vendedor' ? allowedAttendants[0]||null : null;
+        selectedClient={id:null,nome:'Cliente Balcão'};
+        showSelections();
         await renderList(list);
-      }catch(error){toast(error.message)}finally{button.disabled=!attendants.length}
+      }catch(error){toast(error.message)}finally{button.disabled=!allowedAttendants.length}
     };
     list.onclick=event=>{const receive=event.target.closest('[data-receive-quick]'),cancel=event.target.closest('[data-cancel-quick]');if(receive)showReceive(receive.dataset.receiveQuick,list);if(cancel)showCancel(cancel.dataset.cancelQuick,list)};
     await renderList(list);

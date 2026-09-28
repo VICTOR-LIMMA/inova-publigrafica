@@ -548,6 +548,48 @@ class ApiTestCase(unittest.TestCase):
         })
         self.assertEqual(own_sale['cliente_nome'], 'Cliente Balcão')
 
+    def test_venda_rapida_seleciona_cliente_cadastrado_e_guarda_nome_historico(self):
+        _, client = self.request('/api/clientes', 'POST', {
+            'nome': 'Ana Cliente', 'tipo': 'fisica', 'telefone': '71999998888',
+        })
+        _, active = self.request('/api/clientes?somente_ativos=1&busca=Ana')
+        self.assertEqual([entry['id'] for entry in active['dados']], [client['id']])
+        administrator = next(user for user in self.auth.list_users() if user['perfil'] == 'administrador')
+        payload = {
+            'descricao': 'Xerox', 'valor_vendido': 5, 'valor_pago': 5,
+            'vendedor_id': administrator['id'], 'cliente_id': client['id'],
+            'cliente_nome': 'Nome adulterado', 'loja': 'Loja G1', 'forma_pagamento': 'PIX',
+        }
+        _, sale = self.request('/api/vendas-rapidas', 'POST', payload)
+        self.assertEqual((sale['cliente_id'], sale['cliente_nome']), (client['id'], 'Ana Cliente'))
+
+        self.request('/api/clientes/' + client['id'], 'PUT', {**client, 'nome': 'Ana Atualizada', 'ativo': False})
+        _, listed = self.request('/api/vendas-rapidas')
+        self.assertEqual((listed[0]['cliente_id'], listed[0]['cliente_nome']), (client['id'], 'Ana Cliente'))
+        _, active_after = self.request('/api/clientes?somente_ativos=1&busca=Ana')
+        self.assertEqual(active_after['dados'], [])
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/vendas-rapidas', 'POST', payload)
+        self.assertEqual(error.exception.code, 400)
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/vendas-rapidas', 'POST', {**payload, 'cliente_id': 'cliente-inexistente'})
+        self.assertEqual(error.exception.code, 400)
+
+    def test_venda_rapida_cliente_balcao_usa_cadastro_opcional(self):
+        administrator = next(user for user in self.auth.list_users() if user['perfil'] == 'administrador')
+        payload = {
+            'descricao': 'Cópias', 'valor_vendido': 4, 'valor_pago': 4,
+            'vendedor_id': administrator['id'], 'loja': 'Loja G1', 'forma_pagamento': 'PIX',
+        }
+        _, sale = self.request('/api/vendas-rapidas', 'POST', payload)
+        self.assertIsNone(sale['cliente_id'])
+        self.assertEqual(sale['cliente_nome'], 'Cliente Balcão')
+        _, created = self.request('/api/clientes', 'POST', {
+            'nome': 'Cliente da venda rápida', 'tipo': 'fisica',
+        })
+        _, registered = self.request('/api/vendas-rapidas', 'POST', {**payload, 'cliente_id': created['id']})
+        self.assertEqual(registered['cliente_nome'], 'Cliente da venda rápida')
+
 
     def test_registrar_venda_rapida_e_exibir_no_dashboard(self):
         payload = {

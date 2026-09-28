@@ -23,12 +23,13 @@ class QuickSaleService:
         description = str(payload.get("descricao") or "").strip()
         store = str(payload.get("loja") or "").strip()
         client = str(payload.get("cliente_nome") or "Cliente Balcão").strip()
+        client_id = str(payload.get("cliente_id") or "").strip() or None
         value = self._amount(payload.get("valor_vendido"), "Valor vendido")
         paid = self._amount(payload.get("valor_pago", 0), "Valor pago", allow_zero=True)
         method = self._payment_method(payload.get("forma_pagamento"), paid)
         if not description:
             raise ValidationError("Informe a descrição do que foi vendido.")
-        if not client or len(client) > 120:
+        if not client_id and (not client or len(client) > 120):
             raise ValidationError("Informe um nome de cliente com até 120 caracteres.")
         if store not in STORES:
             raise ValidationError("Informe se a venda foi da Loja G1 ou do Quiosque.")
@@ -36,17 +37,27 @@ class QuickSaleService:
             raise ValidationError("O valor pago não pode ser maior que o valor vendido.")
         with database_connection(self.database_path) as connection:
             seller, seller_id = self._seller(payload, user, connection)
+            if client_id:
+                registered = connection.execute(
+                    "SELECT nome FROM clientes WHERE id = ? AND ativo = 1", (client_id,)
+                ).fetchone()
+                if not registered:
+                    raise ValidationError("Selecione um cliente cadastrado e ativo.")
+                client = registered["nome"]
+                if len(client) > 120:
+                    raise ValidationError("O nome do cliente deve ter até 120 caracteres.")
             sale = {
                 "id": str(uuid4()), "descricao": description, "valor_vendido": value,
                 "valor_pago": paid, "vendedor": seller, "vendedor_id": seller_id,
-                "cliente_nome": client, "loja": store, "usuario_id": user["id"],
+                "cliente_nome": client, "cliente_id": client_id,
+                "loja": store, "usuario_id": user["id"],
                 "data_venda": self._date(payload.get("data_venda")),
                 "criado_em": datetime.now().isoformat(timespec="seconds"),
             }
             connection.execute(
                 """INSERT INTO vendas_rapidas
-                (id,descricao,valor_vendido,valor_pago,vendedor,vendedor_id,cliente_nome,usuario_id,data_venda,criado_em,loja)
-                VALUES (:id,:descricao,:valor_vendido,:valor_pago,:vendedor,:vendedor_id,:cliente_nome,:usuario_id,:data_venda,:criado_em,:loja)""",
+                (id,descricao,valor_vendido,valor_pago,vendedor,vendedor_id,cliente_nome,cliente_id,usuario_id,data_venda,criado_em,loja)
+                VALUES (:id,:descricao,:valor_vendido,:valor_pago,:vendedor,:vendedor_id,:cliente_nome,:cliente_id,:usuario_id,:data_venda,:criado_em,:loja)""",
                 sale,
             )
             if paid > 0:

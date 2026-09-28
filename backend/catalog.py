@@ -28,6 +28,8 @@ class CatalogService:
         per_page = min(self._positive_int(self._query_value(query, "por_pagina", "20"), "por_pagina"), 100)
         offset = (page - 1) * per_page
         where, params = self._search_clause(resource, search)
+        if resource == "clientes" and self._query_value(query, "somente_ativos") == "1":
+            where = f"WHERE ({where[6:]}) AND ativo = 1" if where else "WHERE ativo = 1"
         sql = self._list_sql(resource, where)
         count_sql = (
             "SELECT COUNT(*) FROM produtos JOIN categorias ON categorias.id = produtos.categoria_id " + where

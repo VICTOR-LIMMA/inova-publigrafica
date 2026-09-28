@@ -64,7 +64,7 @@ Antes de atualizar o sistema, copie a pasta `backups` para outro disco ou servi�
 - Numeração centralizada por SQLite para orçamento, pedido e O.S.
 - Cadastros de clientes, categorias e produtos/serviços.
 - Importação de produtos por planilha `.xlsx` ou CSV em **Produtos e serviços → Importar produtos por planilha**. Preencha `Nome` e `Categoria`; as demais colunas são `Descrição`, `Unidade`, `Preço padrão`, `Permite medida` e `Ativo`. Use `unidade`, `metro`, `metro quadrado`, `centímetro`, `pacote` ou `serviço` para a unidade e `sim`/`não` para os campos de escolha.
-- Venda rápida identifica o atendente cadastrado e permite escolher **Cliente Balcão** ou informar o nome do cliente.
+- Venda rápida permite escolher o atendimento cadastrado em uma janela. O cliente inicia como **Cliente Balcão**; é possível buscar um cliente ativo já cadastrado ou cadastrar um novo pelo nome, sem exigir CPF/CNPJ. A venda conserva o nome usado no lançamento e o vínculo com o cadastro, quando selecionado.
 - Dashboard mostra a quantidade e o valor de todos os orçamentos salvos, com lista conferível ao clicar. Essa carteira reúne todas as datas; os pedidos e os valores vendidos, pagos e a receber obedecem ao período selecionado.
 - **Converter em pedido** transforma um orçamento salvo no mesmo registro, reserva o número do pedido no servidor e guarda o número original do orçamento para referência. Ele sai da carteira de orçamentos e aparece nos pedidos, sem criar uma cópia.
 

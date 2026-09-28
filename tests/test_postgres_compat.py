@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 from backend.database import _postgres_sql, initialize, MIGRATIONS
-from backend.migrations import sequence_seed_v013
+from backend.migrations import sequence_seed_v013, quick_sales_client_link_v014
 
 
 class PostgresCompatibilityTest(unittest.TestCase):
@@ -50,3 +50,21 @@ class PostgresCompatibilityTest(unittest.TestCase):
             self.assertEqual(counters, {"orcamento": 50, "pedido": 22, "os": 5})
             self.assertEqual(separate_order, 6)
             self.assertEqual((original["numero"], original["dados_json"]), ("000021", '{"tipo":"Pedido"}'))
+
+    def test_vinculo_do_cliente_preserva_vendas_antigas_na_migracao(self):
+        self.assertIn(quick_sales_client_link_v014, MIGRATIONS)
+        self.assertTrue(quick_sales_client_link_v014.RUN_ON_POSTGRES)
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "teste.db"
+            initialize(database_path)
+            with sqlite3.connect(database_path) as connection:
+                connection.execute("INSERT INTO usuarios (id,nome,login,senha_hash,perfil,ativo,criado_em,atualizado_em) VALUES ('u','Admin','admin','hash','administrador',1,'','')")
+                connection.execute("INSERT INTO vendas_rapidas (id,descricao,valor_vendido,valor_pago,vendedor,usuario_id,data_venda,criado_em,loja,cliente_nome) VALUES ('v','Xerox',3,3,'Admin','u','2026-09-28','','Loja G1','Cliente Balcão')")
+                quick_sales_client_link_v014.downgrade(connection)
+                quick_sales_client_link_v014.upgrade(connection)
+                sale = connection.execute("SELECT cliente_nome,cliente_id FROM vendas_rapidas WHERE id='v'").fetchone()
+                self.assertEqual(sale, ('Cliente Balcão', None))
+                connection.execute("INSERT INTO clientes (id,nome,tipo,ativo) VALUES ('c','Maria','fisica',1)")
+                connection.execute("UPDATE vendas_rapidas SET cliente_id='c' WHERE id='v'")
+                with self.assertRaises(ValueError):
+                    quick_sales_client_link_v014.downgrade(connection)
