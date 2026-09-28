@@ -64,17 +64,35 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 .confirmed-date-actions .confirmed-date-apply { border-color: #6d42f5; background: #6d42f5; color: #fff; font-weight: 600; }
 @media print { .confirmed-date-trigger, .confirmed-date-popover { display: none !important; } }
 /* Medidas e preço mínimo por produto nos dois formulários de pedido. */
-.product-minimum-field[hidden], .item-measurements[hidden], .rate-field[hidden], .order-measures[hidden] { display: none !important; }
-.order-measures { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
-.order-item { margin-bottom: 16px; padding: 14px; border: 1px solid #e3e6ec; border-radius: 12px; }
-.order-item-total, .measure-summary { color: #374151; font-size: 12px; }
-.measure-toggle { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11px; white-space: nowrap; }
-.item-measurements { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin-top: 8px; }
-.item-measurements label, .rate-field { display: grid; gap: 3px; font-size: 11px; }
-.item-measurements input, .rate-field input { box-sizing: border-box; width: 100%; min-width: 0; }
-.item-measurements .measure-summary { grid-column: 1/-1; }
-.col-valor .valor[readonly], .minimum-field input[readonly], .order-measures input[readonly] { background: #f4f5f8; }
-@media (max-width: 650px) { .order-measures { grid-template-columns: 1fr; } }
+.product-minimum-field[hidden], .item-measure-row[hidden], .order-measures[hidden] { display: none !important; }
+#itemsBody .item-main-row.has-measures td { border-bottom: 0; }
+#itemsBody .item-measure-row td { padding: 0 12px 12px; background: #fbf9f4; }
+#itemsBody .measure-toggle { display: inline-flex; position: relative; margin: 6px 0 0 8px; cursor: pointer; text-transform: none; letter-spacing: normal; vertical-align: middle; }
+#itemsBody .measure-toggle > input { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; opacity: 0; }
+.measure-toggle-chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 5px 10px 5px 5px; background: #fffdf9; color: var(--ink); font-size: 11px; font-weight: 600; white-space: nowrap; transition: background .15s, border-color .15s; }
+.measure-toggle-icon { display: inline-grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: var(--paper-2); color: var(--ink); font: 700 11px var(--font-mono); }
+.measure-toggle:hover .measure-toggle-chip { border-color: var(--orange); background: #fff7ee; }
+.measure-toggle > input:checked + .measure-toggle-chip { border-color: var(--orange); background: #fff1e5; color: var(--orange-dark); }
+.measure-toggle > input:checked + .measure-toggle-chip .measure-toggle-icon { background: var(--orange); color: #fff; }
+.measure-toggle > input:focus-visible + .measure-toggle-chip { outline: 2px solid var(--orange); outline-offset: 2px; }
+.item-measurements { padding: 13px 15px; border: 1px solid var(--line); border-radius: 10px; background: #fffdf9; }
+.item-measure-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 11px; color: var(--ink); }
+.item-measure-header strong { font: 600 13px var(--font-display); }
+.item-measure-header small { color: var(--text-soft); font-size: 11px; }
+.measure-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+.measure-fields label { display: grid; gap: 5px; margin: 0; font-size: 11px; }
+#itemsBody .measure-fields input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; font: 500 13px var(--font-mono); }
+#itemsBody .measure-fields input:focus { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(224,122,46,.14); }
+#itemsBody .measure-fields input[readonly], .col-valor .valor[readonly], .order-measures input[readonly] { background: var(--paper-2); color: var(--ink); }
+.measure-summary { margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: #eaf1f2; color: var(--ink); font-size: 12px; font-weight: 600; }
+#itemsBody .row-del { width: 30px; height: 30px; border-radius: 50%; }
+.order-item { margin-bottom: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fffdf9; }
+.order-measures { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.order-item-total { padding: 10px 12px; border-radius: 8px; background: #eaf1f2; color: var(--ink); font-size: 12px; font-weight: 600; }
+#orderForm .order-item .mini-btn, #orderForm #addOrderItem { min-height: 36px; padding: 8px 12px; border-radius: 8px; font-weight: 600; }
+#orderForm .order-item .mini-btn:hover, #orderForm #addOrderItem:hover { border-color: var(--orange); background: #fff7ee; }
+@media (max-width: 760px) { .measure-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 650px) { .order-measures { grid-template-columns: 1fr; } .item-measure-header { display: block; } .item-measure-header small { display: block; margin-top: 3px; } }
 @media (max-width: 1500px) {
   #dashContent .dashboard-metrics .dashboard-status-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
