@@ -79,7 +79,9 @@ class DashboardService:
                 "SELECT valor FROM dashboard_configuracao WHERE chave = 'meta_diaria'"
             ).fetchone()
             rows = connection.execute(
-                "SELECT * FROM pedidos" + sql_where + " ORDER BY criado_em DESC", args
+                "SELECT pedidos.*, (SELECT usuario_id FROM historico_pedidos "
+                "WHERE pedido_id = pedidos.id AND acao = 'criação do pedido' LIMIT 1) "
+                "AS criador_historico FROM pedidos" + sql_where + " ORDER BY criado_em DESC", args
             ).fetchall()
             pending_orders = connection.execute(
                 "SELECT COALESCE(SUM(CASE WHEN saldo > 0 THEN saldo ELSE 0 END), 0) AS total "
@@ -112,6 +114,13 @@ class DashboardService:
                 + quick_sql_where + " GROUP BY data_venda",
                 quick_args,
             ).fetchall()
+            quick_by_seller = connection.execute(
+                "SELECT vendedor_id, usuario_id, vendedor, COALESCE(SUM(valor_pago), 0) AS total "
+                "FROM vendas_rapidas" + quick_sql_where
+                + " GROUP BY vendedor_id, usuario_id, vendedor",
+                quick_args,
+            ).fetchall()
+            users = [dict(row) for row in connection.execute("SELECT id, nome, login FROM usuarios")]
 
         result = self._empty_result()
         result["meta_diaria"] = self._number(daily_goal["valor"]) if daily_goal else 1000
@@ -125,10 +134,41 @@ class DashboardService:
         status_count = Counter()
         product_count = Counter()
         sales_by_day = defaultdict(float)
+        sales_by_seller = defaultdict(float)
+        users_by_id = {person["id"]: person for person in users}
+        users_by_name = defaultdict(list)
+        for person in users:
+            users_by_name[person["nome"].strip().casefold()].append(person)
+        seller_labels = {}
+
+        def add_seller(value, seller=None, creator=None):
+            amount = self._number(value)
+            if amount <= 0:
+                return
+            name = str(seller or "").strip()
+            person = users_by_id.get(name)
+            if not person and name:
+                matches = users_by_name.get(name.casefold(), [])
+                if len(matches) == 1:
+                    person = matches[0]
+            if not person and not name:
+                person = users_by_id.get(str(creator or ""))
+            if person:
+                key = "id:" + person["id"]
+                label = person["nome"]
+                if len(users_by_name[label.strip().casefold()]) > 1:
+                    label += " (" + person["login"] + ")"
+            else:
+                key = "nome:" + name.casefold() if name else "sem-atendimento"
+                label = name or "Atendimento não informado"
+            sales_by_seller[key] += amount
+            seller_labels[key] = label
 
         for row in rows:
             order = dict(row)
             self._add_order(result, status_count, product_count, sales_by_day, order, today)
+            add_seller(order["valor_pago"], order.get("vendedor_id"),
+                       order.get("criado_por") or order.get("criador_historico"))
 
         for row in legacy_rows:
             try:
@@ -174,6 +214,9 @@ class DashboardService:
                 "itens": document.get("items") or [],
             }
             self._add_order(result, status_count, product_count, sales_by_day, order, today)
+            creator = document.get("criadoPor") or {}
+            add_seller(order["valor_pago"], (document.get("cliente") or {}).get("vendedor")
+                       or creator.get("id") or creator.get("nome"))
 
         result["vendas_rapidas"] = [dict(row) for row in quick_sales]
         result["vendas_rapidas_total"] = self._number(quick_summary["vendido"])
@@ -184,6 +227,8 @@ class DashboardService:
         result["total_vendido"] = result["pago_total"]
         for row in quick_by_day:
             sales_by_day[str(row["data_venda"])] += self._number(row["total"])
+        for row in quick_by_seller:
+            add_seller(row["total"], row["vendedor_id"] or row["vendedor"], row["usuario_id"])
 
         result["por_status"] = [
             {"status": status, "total": total} for status, total in sorted(status_count.items())
@@ -194,6 +239,10 @@ class DashboardService:
         ]
         result["vendas_por_dia"] = [
             {"data": day, "total": total} for day, total in sorted(sales_by_day.items())
+        ]
+        result["vendas_por_vendedor"] = [
+            {"vendedor": seller_labels[key], "total": round(total, 2)}
+            for key, total in sorted(sales_by_seller.items(), key=lambda item: (-item[1], seller_labels[item[0]]))
         ]
         return result
 
@@ -207,7 +256,7 @@ class DashboardService:
             "enviar_producao": 0,
             "vendas_dia": 0.0, "vendas_mes": 0.0, "recebido_mes": 0.0,
             "saldo_a_receber": 0.0, "por_status": [], "por_loja": [],
-            "por_pagamento": [], "vendas_por_dia": [], "produtos_mais_vendidos": [],
+            "por_pagamento": [], "vendas_por_dia": [], "vendas_por_vendedor": [], "produtos_mais_vendidos": [],
             "ultimos_pedidos": [], "entregas_hoje": [],
             "vendas_rapidas": [], "vendas_rapidas_total": 0.0, "vendas_rapidas_recebido": 0.0,
             "saldo_total": 0.0, "total_vendido": 0.0, "pago_total": 0.0, "valores_a_receber": 0.0,

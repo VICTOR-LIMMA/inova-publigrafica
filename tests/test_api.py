@@ -590,6 +590,58 @@ class ApiTestCase(unittest.TestCase):
         self.assertGreaterEqual(dashboard['em_producao'],1)
         self.assertIn('ultimos_pedidos',dashboard)
 
+    def test_grafico_de_pizza_concilia_valores_pagos_por_atendimento(self):
+        today = date.today().isoformat()
+        previous = (date.today() - timedelta(days=1)).isoformat()
+        alice = self.auth.create_user('Atendimento Alice', 'atendimento.alice', 'senha-segura', 'vendedor')
+        bruno = self.auth.create_user('Atendimento Bruno', 'atendimento.bruno', 'senha-segura', 'vendedor')
+        admin_token = self.token
+        self.request('/api/pedidos', 'POST', {
+            'data_pedido': today, 'vendedor_id': alice, 'valor_pago': 10,
+            'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 30}],
+        })
+        self.request('/api/pedidos', 'POST', {
+            'data_pedido': today, 'vendedor_id': bruno, 'valor_pago': 20,
+            'itens': [{'descricao': 'Adesivo', 'quantidade': 1, 'valor_unitario': 40}],
+        })
+        self.request('/api/pedidos', 'POST', {
+            'data_pedido': today, 'valor_pago': 5,
+            'itens': [{'descricao': 'Xerox', 'quantidade': 1, 'valor_unitario': 10}],
+        })
+        legacy = self.document('pedido-pizza')
+        legacy.update({
+            'tipo': 'Pedido', 'data': today, 'total': 50,
+            'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+            'cliente': {'nome': 'Cliente', 'vendedor': 'Atendimento Alice'},
+            'pagamentos': [{'valor': 15, 'forma': 'PIX'}],
+        })
+        self.request('/api/documentos', 'POST', legacy)
+        self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Cópias', 'loja': 'Loja G1', 'vendedor_id': bruno,
+            'valor_vendido': 20, 'valor_pago': 5, 'forma_pagamento': 'PIX', 'data_venda': today,
+        })
+        _, cancelled = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Teste cancelado', 'loja': 'Loja G1', 'vendedor_id': alice,
+            'valor_vendido': 9, 'valor_pago': 9, 'forma_pagamento': 'PIX', 'data_venda': today,
+        })
+        self.request(f"/api/vendas-rapidas/{cancelled['id']}/cancelar", 'POST', {
+            'login': 'admin', 'senha': 'senha-segura', 'motivo': 'Teste',
+        })
+        self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Ontem', 'loja': 'Loja G1', 'vendedor_id': alice,
+            'valor_vendido': 7, 'valor_pago': 7, 'forma_pagamento': 'PIX', 'data_venda': previous,
+        })
+        period = f'inicio={today}&fim={today}'
+        for token in (admin_token, self.auth.login('atendimento.alice', 'senha-segura')[0]):
+            self.token = token
+            _, dashboard = self.request(f'/api/dashboard?{period}')
+            values = {item['vendedor']: item['total'] for item in dashboard['vendas_por_vendedor']}
+            self.assertEqual(values, {'Atendimento Alice': 25, 'Atendimento Bruno': 25,
+                                      'Administrador': 5})
+            self.assertEqual(sum(values.values()), dashboard['total_vendido'])
+        _, older = self.request(f'/api/dashboard?inicio={previous}&fim={today}')
+        self.assertEqual(older['vendas_por_vendedor'][0], {'vendedor': 'Atendimento Alice', 'total': 32})
+
     def test_dashboard_lista_os_pedidos_que_compoem_o_indicador(self):
         payload = self.document('detalhe-dashboard')
         payload.update({
