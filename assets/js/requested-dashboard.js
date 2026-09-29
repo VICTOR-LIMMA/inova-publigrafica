@@ -8,7 +8,7 @@
   function sellerPie(items) {
     const sales = items.map(item => ({vendedor: item.vendedor, total: Number(item.total) || 0}))
       .filter(item => Number.isFinite(item.total) && item.total > 0);
-    if (!sales.length) return '<div class="dash-empty">Nenhuma venda paga no período selecionado.</div>';
+    if (!sales.length) return '<div class="seller-pie-layout"><div class="seller-pie seller-pie-empty" role="img" aria-label="Ainda não há vendas pagas neste período"></div><div class="dash-empty">Nenhuma venda paga neste período. Selecione 7 ou 30 dias para ver outros lançamentos.</div></div>';
     const total = sales.reduce((sum, item) => sum + item.total, 0);
     let start = 0;
     const slices = sales.map((item, index) => {
@@ -22,7 +22,7 @@
   }
   window.showRequestedDashboard = async function () {
     const catalogView = document.getElementById('catalogView');
-    catalogView.innerHTML = `<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div><div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;
+    catalogView.innerHTML = `<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button><button class="mini-btn dash-seller-shortcut" id="dashSellerShortcut" type="button">Ver gráfico por atendimento</button></div></div><div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;
     async function load(days) {
       const content = document.getElementById('dashContent');
       content.className = 'dash-empty';
@@ -105,6 +105,7 @@
     }
     catalogView.querySelectorAll('[data-period]').forEach(button => button.onclick = () => load(Number(button.dataset.period)));
     document.getElementById('dashApply').onclick = () => load();
+    document.getElementById('dashSellerShortcut').onclick = () => document.getElementById('sellerChartTitle')?.scrollIntoView({behavior: 'smooth', block: 'start'});
     await load(1);
   };
 })();
