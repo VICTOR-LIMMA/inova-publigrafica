@@ -548,6 +548,42 @@ class ApiTestCase(unittest.TestCase):
         _,detail=self.request(f"/api/pedidos/{order['id']}");self.assertEqual(detail['saldo'],70)
         _,report=self.request('/api/relatorios');self.assertGreaterEqual(report['saldo_a_receber'],70)
 
+    def test_link_de_pagamento_em_pedido_e_venda_rapida(self):
+        today = date.today().isoformat()
+        legacy = self.document('pedido-link')
+        legacy.update({
+            'tipo': 'Pedido', 'data': today,
+            'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+            'total': 50, 'formaPagamento': 'Link de pagamento',
+            'pagamentos': [{'valor': 20, 'forma': 'Link de pagamento'}],
+        })
+        _, saved = self.request('/api/documentos', 'POST', legacy)
+        self.assertEqual(saved['pagamentos'][0]['forma'], 'Link de pagamento')
+        self.assertEqual(saved['valorPago'], 20)
+
+        _, order = self.request('/api/pedidos', 'POST', {
+            'forma_pagamento': 'Link de pagamento',
+            'itens': [{'descricao': 'Impressão', 'quantidade': 1, 'valor_unitario': 30}],
+        })
+        self.assertEqual(order['forma_pagamento'], 'Link de pagamento')
+        _, payments = self.request(f"/api/pagamentos/{order['id']}", 'POST', {
+            'valor': 10, 'forma_pagamento': 'link_pagamento',
+        })
+        self.assertEqual(payments[0]['forma_pagamento'], 'link_pagamento')
+
+        _, sale = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Xerox', 'valor_vendido': 20, 'valor_pago': 5,
+            'vendedor': 'Administrador', 'loja': 'Loja G1',
+            'forma_pagamento': 'Link de pagamento', 'data_venda': today,
+        })
+        _, received = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos", 'POST', {
+            'valor': 15, 'forma_pagamento': 'Link de pagamento',
+        })
+        self.assertEqual(received['saldo'], 0)
+        _, sale_payments = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos")
+        self.assertEqual([payment['forma_pagamento'] for payment in sale_payments],
+                         ['Link de pagamento', 'Link de pagamento'])
+
     def test_dashboard_usa_indicadores_agregados(self):
         self.request('/api/pedidos','POST',{'status':'Produção','itens':[{'descricao':'Produto','quantidade':1,'unidade':'unidade','valor_unitario':80}]})
         _,dashboard=self.request('/api/dashboard')

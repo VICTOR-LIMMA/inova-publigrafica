@@ -1,6 +1,6 @@
 /* Vendas rápidas: lançamento de balcão sem criar pedido completo. */
 (function(){
-  const methods=['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Transferência','Boleto','Outro'];
+  const methods=['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Transferência','Boleto','Link de pagamento','Outro'];
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const escape=value=>{const node=document.createElement('div');node.textContent=value||'';return node.innerHTML};
   const today=()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`};

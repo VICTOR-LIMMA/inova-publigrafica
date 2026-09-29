@@ -9,7 +9,7 @@ from .database import database_connection
 from .errors import ValidationError
 
 
-PAYMENT_METHODS = {"PIX", "Dinheiro", "Cartão de débito", "Cartão de crédito", "Transferência", "Boleto", "Outro"}
+PAYMENT_METHODS = {"PIX", "Dinheiro", "Cartão de débito", "Cartão de crédito", "Transferência", "Boleto", "Link de pagamento", "Outro"}
 STORES = {"Loja G1", "Quiosque"}
 
 

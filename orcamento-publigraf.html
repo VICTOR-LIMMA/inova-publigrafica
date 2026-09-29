@@ -736,12 +736,12 @@
             <label for="fValorPago">Valor já pago</label>
             <input type="number" id="fValorPago" value="0" min="0" step="0.01" readonly>
             <select id="fFormaPagamento" hidden>
-              <option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Outro</option>
+              <option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Link de pagamento</option><option>Outro</option>
             </select>
           </div>
           <input type="hidden" id="fPagamentos" value="[]">
           <div class="payment-entry">
-            <div class="field"><label for="fNovaFormaPagamento">Forma deste pagamento</label><select id="fNovaFormaPagamento"><option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Outro</option></select></div>
+            <div class="field"><label for="fNovaFormaPagamento">Forma deste pagamento</label><select id="fNovaFormaPagamento"><option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Link de pagamento</option><option>Outro</option></select></div>
             <div class="field"><label for="fNovoPagamento">Valor recebido agora</label><input type="number" id="fNovoPagamento" value="0" min="0" step="0.01"></div>
             <button type="button" class="mini-btn" id="addPaymentBtn">Registrar pagamento</button>
           </div>
@@ -1526,7 +1526,7 @@
     const clients=clientResponse.dados.filter(c=>c.ativo), products=productResponse.dados.filter(p=>p.ativo);
     catalogView.innerHTML=`<div class="catalog-card"><div class="catalog-head"><h2>Novo pedido vendido</h2><button class="mini-btn" id="quickClient">Cadastro rápido de cliente</button></div>
       <form class="catalog-form" id="orderForm"><input type="hidden" name="loja_id" value="loja-g1"><div class="field"><label>Cliente</label><select name="cliente_id"><option value="">Consumidor final</option>${clients.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}</select></div>${catalogField('vendedor_id','Vendedor')}${catalogField('prazo_entrega','Prazo de entrega')}
-      <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Enviar para produção','Aguardando Liberação de Produção','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('forma_pagamento','Forma de pagamento')}${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
+      <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Enviar para produção','Aguardando Liberação de Produção','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div><div class="field"><label>Forma de pagamento</label><select name="forma_pagamento"><option value="">Não informada</option>${['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Transferência','Boleto','Link de pagamento','Outro'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
       <div class="field full"><label>Itens</label><div id="orderItems"></div><button class="mini-btn" type="button" id="addOrderItem">Adicionar item</button></div>
       ${catalogField('desconto_valor','Desconto (R$)','number',false,'min="0" step="0.01" value="0"')}${catalogField('desconto_percentual','Desconto (%)','number',false,'min="0" max="100" step="0.01" value="0"')}${catalogField('valor_pago','Valor pago','number',false,'min="0" step="0.01" value="0"')}${catalogField('observacoes','Observações','textarea',true)}
       <div class="field full"><strong id="orderTotals">Subtotal: R$ 0,00 · Total: R$ 0,00 · Saldo: R$ 0,00</strong></div><div class="field full"><button class="btn btn-primary">Salvar pedido</button></div></form></div>
@@ -1631,7 +1631,7 @@
 <script src="assets/js/order-control-info.js"></script>
 <script src="assets/js/vendor-document-lock.js"></script>
 <script src="assets/js/payment-entries.js"></script>
-<script src="assets/js/quick-sales.js?v=20260928-2"></script>
+<script src="assets/js/quick-sales.js?v=20260929-3"></script>
 <script src="assets/js/quick-sales-dashboard.js"></script>
 <script src="assets/js/product-autocomplete.js?v=20260928-2"></script>
 <script src="assets/js/document-pages.js"></script>
@@ -1639,7 +1639,7 @@
 <script src="assets/js/dashboard-drilldown.js?v=20260928-5"></script>
 <script src="assets/js/delivery-agenda.js?v=20260928-3"></script>
 <script src="assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="assets/js/order-detail.js?v=20260929-1"></script>
+<script src="assets/js/order-detail.js?v=20260929-2"></script>
 <script src="assets/js/product-import.js?v=20260929-2"></script>
 </body>
 </html>

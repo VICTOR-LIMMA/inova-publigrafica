@@ -2,7 +2,7 @@ from datetime import datetime,timezone
 from uuid import uuid4
 from .database import database_connection
 from .errors import ValidationError
-FORMS={'PIX','dinheiro','cartao_debito','cartao_credito','transferencia','boleto','outro'}
+FORMS={'PIX','dinheiro','cartao_debito','cartao_credito','transferencia','boleto','link_pagamento','Link de pagamento','outro'}
 class PaymentService:
  def __init__(self,path):self.path=path
  def add(self,pedido,data,user=None):
