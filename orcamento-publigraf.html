@@ -1348,7 +1348,9 @@
       const width = Number(item.largura_cm), height = Number(item.altura_cm);
       const size = item.unidade === 'metro_quadrado' && width > 0 && height > 0
         ? ` (${width.toLocaleString('pt-BR', {maximumFractionDigits:2})} × ${height.toLocaleString('pt-BR', {maximumFractionDigits:2})} cm)` : '';
-      return `📌 ${quantity.toLocaleString('pt-BR', {maximumFractionDigits:2})}x ${description}${size} — ${fmt(lineTotal(item))}`;
+      const amount = lineTotal(item);
+      const price = Math.round(amount * 100) > 0 ? ` — ${fmt(amount)}` : '';
+      return `📌 ${quantity.toLocaleString('pt-BR', {maximumFractionDigits:2})}x ${description}${size}${price}`;
     });
     const storedSubtotal = Number(doc.subtotal);
     const subtotal = Number.isFinite(storedSubtotal)
