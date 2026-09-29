@@ -416,6 +416,8 @@
   .btn-ghost{ background:transparent; }
   .btn-danger-outline{ color:var(--danger); border-color:#e7c3ba; }
   .btn-danger-outline:hover{ background:#fdf1ef; }
+  #btnCopiarWhatsApp[hidden]{ display:none !important; }
+  #btnCopiarWhatsApp:disabled{ opacity:.55; cursor:not-allowed; }
 
   /* ---------- Status badge ---------- */
   .status-select{ position:relative; }
@@ -776,6 +778,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
             Gerar PDF
           </button>
+          <button class="btn" id="btnCopiarWhatsApp" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            Copiar mensagem para WhatsApp
+          </button>
           <button class="btn" id="btnImprimir">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
             Imprimir
@@ -837,9 +843,17 @@
   let currentDocId = null;
   let draftDocId = 'doc-' + crypto.randomUUID();
   let currentCreator = null;
+  let savedBudgetDoc = null;
+  let savedBudgetFingerprint = null;
   let docsCache = [];
   const budgetStatuses = ['Aguardando aprovação', 'Aprovado'];
   const orderStatuses = ['Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
+
+  function syncWhatsAppButton(){
+    const button = document.getElementById('btnCopiarWhatsApp');
+    button.hidden = els.tipo.value !== 'Orçamento';
+    button.disabled = !savedBudgetDoc || savedBudgetDoc.tipo !== 'Orçamento' || savedBudgetDoc.id !== currentDocId;
+  }
 
   function syncDocumentPresentation(){
     const isOrder = els.tipo.value === 'Pedido';
@@ -852,6 +866,7 @@
     els.status.value = selected && (statuses.includes(selected) || currentDocId) ? selected : statuses[0];
     document.body.classList.toggle('document-budget', !isOrder);
     document.getElementById('itemsTitle').innerHTML = `<span class="num">02</span> Itens do ${isOrder ? 'Pedido' : 'Orçamento'}`;
+    syncWhatsAppButton();
   }
 
   async function api(url, options = {}){
@@ -1110,6 +1125,8 @@
     currentDocId = null;
     draftDocId = 'doc-' + crypto.randomUUID();
     currentCreator = null;
+    savedBudgetDoc = null;
+    savedBudgetFingerprint = null;
     document.getElementById('btnDuplicar').disabled = true;
     document.getElementById('documentView').dataset.editing = 'false';
     renderItems();
@@ -1152,9 +1169,16 @@
     };
   }
 
+  function budgetMessageFingerprint(){
+    const doc = collectDoc();
+    return JSON.stringify({cliente:doc.cliente.nome, items:doc.items,
+      descontoReais:doc.descReais, descontoPerc:doc.descPerc, total:doc.total});
+  }
+
   function loadDoc(doc){
     currentDocId = doc.id;
     currentCreator = doc.criadoPor || null;
+    savedBudgetDoc = doc.tipo === 'Orçamento' ? doc : null;
     document.getElementById('btnDuplicar').disabled = doc.tipo !== 'Orçamento';
     document.getElementById('documentView').dataset.editing = 'true';
     currentDocNumber = doc.number;
@@ -1180,6 +1204,7 @@
     els.validade.value = doc.validade || '10 dias';
     items = (doc.items||[]).map(it => newItem(it.desc, it.qtd, it.valor, it.entregaStatus || 'Pendente', it));
     renderItems();
+    savedBudgetFingerprint = savedBudgetDoc ? budgetMessageFingerprint() : null;
   }
   // Mantido público apenas para a tela resumida abrir a edição completa
   // quando isso for realmente necessário. Os campos e as regras atuais
@@ -1296,7 +1321,10 @@
       currentDocNumber = saved.number || saved.numero;
       els.docNum.textContent = 'Nº ' + String(currentDocNumber).padStart(6,'0');
       currentCreator = saved.criadoPor || null;
+      savedBudgetDoc = saved.tipo === 'Orçamento' ? saved : null;
       els.vendedor.value = saved.cliente?.vendedor || '';
+      savedBudgetFingerprint = savedBudgetDoc ? budgetMessageFingerprint() : null;
+      syncWhatsAppButton();
       document.getElementById('documentView').dataset.editing = 'true';
       document.getElementById('btnDuplicar').disabled = saved.tipo !== 'Orçamento';
       showToast((doc.tipo === 'Pedido' ? 'Pedido' : 'Orçamento') + ' Nº ' + currentDocNumber + ' salvo');
@@ -1305,6 +1333,47 @@
       return true;
     }catch(error){ showToast(error.message || 'Não foi possível salvar no banco'); return false; }
   }
+
+  function budgetWhatsAppMessage(doc){
+    const name = String(doc.cliente?.nome || '').trim().replace(/\s+/g, ' ');
+    return [
+      '📄 Segue abaixo orçamento solicitado:',
+      ...(name ? ['', `*Cliente:* ${name}`] : []),
+      '',
+      `*Total do Orçamento - ${fmt(Number(doc.total) || 0)}*`,
+      '',
+      '*Formas de Pagamento:*💰',
+      '📌 Cartão de Débito',
+      '📌 Cartão de Crédito',
+      '📌 Pix',
+    ].join('\n');
+  }
+
+  async function copyWhatsAppMessage(text){
+    if(navigator.clipboard?.writeText){
+      try{ await navigator.clipboard.writeText(text); return true; }catch{}
+    }
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(field);
+    field.select();
+    try{ return document.execCommand('copy'); }
+    finally{ field.remove(); }
+  }
+
+  document.getElementById('btnCopiarWhatsApp').addEventListener('click', async ()=>{
+    if(!savedBudgetDoc || savedBudgetDoc.tipo !== 'Orçamento' || savedBudgetDoc.id !== currentDocId) return;
+    if(budgetMessageFingerprint() !== savedBudgetFingerprint){
+      showToast('Salve as alterações antes de copiar a mensagem');
+      return;
+    }
+    try{
+      if(!await copyWhatsAppMessage(budgetWhatsAppMessage(savedBudgetDoc))) throw new Error();
+      showToast('Mensagem copiada! Cole no WhatsApp.');
+    }catch{ showToast('Não foi possível copiar. Tente novamente.'); }
+  });
 
   async function askConversionDeadline(){
     let dialog = document.getElementById('convertBudgetDialog');
