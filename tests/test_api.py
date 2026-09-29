@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import base64
+import io
 import sqlite3
 import tempfile
 import threading
@@ -10,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from backend.app import Application
 from backend.config import Settings
@@ -339,6 +342,41 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(products["dados"][0]["categoria_nome"], "Lonas")
         self.assertEqual(products["dados"][0]["preco_padrao"], 45.5)
         self.assertEqual(products["dados"][0]["preco_minimo"], 60)
+
+    def test_importacao_excel_com_aba_produtos_e_preco_fixo(self):
+        def text_cell(reference, value):
+            return f'<c r="{reference}" t="inlineStr"><is><t>{value}</t></is></c>'
+
+        data = io.BytesIO()
+        with ZipFile(data, 'w', ZIP_DEFLATED) as archive:
+            archive.writestr('xl/workbook.xml',
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="Instruções" sheetId="1" r:id="rId1"/>'
+                '<sheet name="Produtos" sheetId="2" r:id="rId2"/></sheets></workbook>')
+            archive.writestr('xl/_rels/workbook.xml.rels',
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/>'
+                '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>')
+            archive.writestr('xl/worksheets/sheet2.xml',
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                '<row r="1">' + ''.join(text_cell(f'{column}1', value) for column, value in zip(
+                    'ABCDEFG', ['Nome', 'Categoria', 'Descrição', 'Unidade', 'Preço padrão', 'Permite medida', 'Ativo'])) + '</row>'
+                '<row r="2">' + text_cell('A2', 'Xerox') + text_cell('B2', 'Papelaria') + '</row>'
+                '<row r="4">' + text_cell('A4', 'Cartão de visita') + text_cell('B4', 'Papelaria')
+                + text_cell('E4', '12,50') + '</row>'
+                '<row r="5">' + text_cell('A5', 'Banner') + text_cell('B5', 'Visual')
+                + text_cell('D5', 'metro quadrado') + '</row></sheetData></worksheet>')
+        encoded = base64.b64encode(data.getvalue()).decode('ascii')
+        status, report = self.request('/api/produtos/importar', 'POST', {'arquivo_xlsx_base64': encoded})
+        self.assertEqual(status, 200)
+        self.assertEqual((report['importados'], report['ignorados']), (2, 0))
+        self.assertEqual(report['erros'][0]['linha'], 5)
+        _, listing = self.request('/api/produtos?por_pagina=10')
+        products = {item['nome']: item for item in listing['dados']}
+        self.assertEqual((products['Xerox']['preco_padrao'], products['Xerox']['unidade_venda'],
+                          products['Xerox']['preco_minimo'], products['Xerox']['ativo']), (0, 'unidade', 0, 1))
+        self.assertEqual(products['Cartão de visita']['preco_padrao'], 12.5)
 
     def test_pedidos_calculo_edicao_cancelamento_duplicacao_e_filtros(self):
         payload = {"loja_id":"loja-g1","vendedor_id":"vendedor-1","data_pedido":"2026-08-03","status":"Aprovado","desconto_valor":10,"desconto_percentual":10,"valor_pago":50,"itens":[{"descricao":"Banner","quantidade":2,"unidade":"metro_quadrado","largura":2,"altura":1.5,"valor_unitario":100}]}

@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from .database import database_connection
 from .errors import ValidationError
+from .spreadsheet_import import products_from_xlsx
 
 
 RESOURCES = frozenset({"clientes", "categorias", "produtos"})
@@ -84,7 +85,8 @@ class CatalogService:
         now = self._now()
         try:
             with database_connection(self.database_path) as connection:
-                for line_number, raw in enumerate(rows, start=2):
+                for position, raw in enumerate(rows, start=2):
+                    line_number = raw.get("_linha_planilha", position) if isinstance(raw, dict) else position
                     try:
                         if not isinstance(raw, dict):
                             raise ValidationError("A linha não possui dados válidos.")
@@ -103,6 +105,11 @@ class CatalogService:
         except sqlite3.IntegrityError as error:
             raise ValidationError("Não foi possível concluir a importação por causa de dados duplicados ou inválidos.") from error
         return {"importados": imported, "ignorados": ignored, "erros": errors}
+
+    def import_products_xlsx(self, data: Any) -> dict[str, Any]:
+        if not isinstance(data, dict):
+            raise ValidationError("Envie uma planilha Excel válida.")
+        return self.import_products({"linhas": products_from_xlsx(data.get("arquivo_xlsx_base64"))})
 
     def update(self, resource: str, record_id: str, data: Any) -> dict[str, Any]:
         self._resource(resource)

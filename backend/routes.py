@@ -93,6 +93,8 @@ class ApiRoutes:
             if user["perfil"] != "administrador":
                 raise ApiError(403, "sem_permissao", "Acesso não autorizado.")
             if method == "POST":
+                if isinstance(payload, dict) and "arquivo_xlsx_base64" in payload:
+                    return 200, self.catalog.import_products_xlsx(payload)
                 return 200, self.catalog.import_products(payload)
             raise ApiError(405, "metodo_nao_permitido", "Método não permitido para esta rota.")
         if parts[1] in {"clientes", "categorias", "produtos"}:

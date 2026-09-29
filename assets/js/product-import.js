@@ -42,19 +42,23 @@
     return records.map(record => Object.fromEntries(headers.map((header, index) => [header.replace(/^\uFEFF/, '').trim(), (record[index] || '').trim()])));
   }
 
-  async function readFile(file) {
-    const name = file.name.toLowerCase();
-    if (name.endsWith('.csv')) return parseCsv(await file.text());
-    if (!name.endsWith('.xlsx')) throw new Error('Escolha uma planilha .xlsx ou um arquivo .csv.');
-    if (!window.XLSX) throw new Error('Não foi possível carregar o leitor de Excel. Tente novamente ou use CSV.');
-    const workbook = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    return window.XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '', raw: false });
+  async function excelPayload(file) {
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = () => reject(new Error('Não foi possível ler o arquivo Excel.'));
+      reader.readAsDataURL(file);
+    });
+    return { arquivo_xlsx_base64: encoded };
   }
 
-  async function importRows(rows) {
-    const response = await fetch('/api/produtos/importar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ linhas: rows }) });
+  async function importPayload(payload) {
+    const response = await fetch('/api/produtos/importar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(payload) });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body?.erro?.mensagem || body?.message || 'Não foi possível importar a planilha.');
+    if (!response.ok) {
+      if (response.status === 403) throw new Error('A importação de produtos exige acesso de administrador.');
+      throw new Error(body?.error?.message || body?.erro?.mensagem || body?.message || 'Não foi possível importar a planilha.');
+    }
     return body;
   }
 
@@ -65,7 +69,7 @@
     if (!card) return;
     const box = document.createElement('section');
     box.className = 'product-import'; box.id = 'productImportBox';
-    box.innerHTML = `<h3>Importar produtos por planilha</h3><p>Envie Excel (.xlsx) ou CSV. Colunas: <b>Nome</b>, <b>Categoria</b>, Descrição, Unidade, Preço padrão (por m² se aplicável), <b>Preço mínimo</b> (obrigatório para produtos por m²), Permite medida e Ativo.</p><div class="product-import-controls"><input id="productImportFile" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><button class="mini-btn" type="button" id="productImportButton" disabled>Importar produtos</button></div><div id="productImportResult" aria-live="polite"></div>`;
+    box.innerHTML = `<h3>Importar produtos por planilha</h3><p>Preencha os produtos de preço fixo a partir da linha 2 da aba Produtos. <b>Nome</b> e <b>Categoria</b> são obrigatórios; as outras colunas do modelo podem ficar vazias. Cadastre os produtos por m² manualmente. Envie .xlsx ou .csv com até 500 produtos e 2 MB. A importação exige acesso de administrador.</p><div class="product-import-controls"><input id="productImportFile" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><button class="mini-btn" type="button" id="productImportButton" disabled>Importar produtos</button></div><div id="productImportResult" aria-live="polite"></div>`;
     card.append(box);
     const input = box.querySelector('#productImportFile'), button = box.querySelector('#productImportButton'), result = box.querySelector('#productImportResult');
     input.addEventListener('change', () => { button.disabled = !input.files?.[0]; result.innerHTML = ''; });
@@ -74,10 +78,21 @@
       button.disabled = true; button.textContent = 'Importando...';
       try {
         if (file.size > 2 * 1024 * 1024) throw new Error('Use uma planilha de até 2 MB por importação.');
-        const report = await importRows(normalizeRows(await readFile(file)));
+        const isExcel = file.name.toLowerCase().endsWith('.xlsx');
+        if (!isExcel && !file.name.toLowerCase().endsWith('.csv')) throw new Error('Escolha uma planilha .xlsx ou um arquivo .csv.');
+        let payload;
+        if (isExcel) payload = await excelPayload(file);
+        else {
+          const rows = normalizeRows(parseCsv(await file.text()));
+          if (!rows.length) throw new Error('A planilha está vazia. Preencha pelo menos um produto na aba Produtos, a partir da linha 2, e tente novamente.');
+          if (rows.length > 500) throw new Error('Importe no máximo 500 produtos por vez.');
+          payload = { linhas: rows };
+        }
+        const report = await importPayload(payload);
         const errors = (report.erros || []).slice(0, 8).map(error => `<li>Linha ${error.linha}: ${escapeHtml(error.mensagem)}</li>`).join('');
-        result.innerHTML = `<div class="product-import-result success"><b>${report.importados} produto(s) importado(s)</b> · ${report.ignorados} repetido(s) ignorado(s).${errors ? `<ul>${errors}</ul>` : ''}${(report.erros || []).length > 8 ? '<small>Há mais erros na planilha; corrija as linhas e importe novamente.</small>' : ''}</div>`;
-        document.getElementById('catalogSearch')?.dispatchEvent(new Event('change'));
+        const status = report.importados || !(report.erros || []).length ? 'success' : 'error';
+        result.innerHTML = `<div class="product-import-result ${status}"><b>${report.importados ? `${report.importados} produto(s) importado(s)` : 'Nenhum produto importado'}</b> · ${report.ignorados} repetido(s) ignorado(s).${errors ? `<ul>${errors}</ul>` : ''}${(report.erros || []).length > 8 ? '<small>Há mais erros na planilha; corrija as linhas e importe novamente.</small>' : ''}</div>`;
+        if (report.importados) document.getElementById('catalogSearch')?.dispatchEvent(new Event('change'));
       } catch (error) { result.innerHTML = `<div class="product-import-result error">${escapeHtml(error.message || 'Não foi possível importar a planilha.')}</div>`; }
       finally { button.disabled = false; button.textContent = 'Importar produtos'; }
     });
