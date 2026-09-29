@@ -114,6 +114,39 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(len(documents), 1)
         self.assertEqual(documents[0]["numero"], "000001")
 
+    def test_orcamento_recusado_exige_motivo_e_o_guarda_no_historico(self):
+        budget = {
+            'id': 'orcamento-recusado', 'tipo': 'Orçamento', 'status': 'Recusado',
+            'cliente': {'nome': 'Cliente de teste'}, 'items': [], 'total': 120,
+            'valorPago': 0, 'prazoEntrega': '',
+        }
+        for reason in (None, 'Motivo inventado'):
+            invalid = dict(budget, motivoRecusa=reason)
+            with self.assertRaises(HTTPError) as error:
+                self.request('/api/documentos', 'POST', invalid)
+            self.assertEqual(error.exception.code, 400)
+
+        budget['motivoRecusa'] = 'Demora da resposta INOVA'
+        _, saved = self.request('/api/documentos', 'POST', budget)
+        self.assertEqual(saved['motivoRecusa'], 'Demora da resposta INOVA')
+        _, history = self.request('/api/documentos')
+        self.assertEqual(history[0]['motivoRecusa'], 'Demora da resposta INOVA')
+
+        self.auth.create_user('Atendente', 'atendente.recusa', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('atendente.recusa', 'senha-segura')
+        changed = dict(saved, status='Recusado', motivoRecusa='Prazo')
+        _, saved = self.request('/api/documentos', 'POST', changed)
+        self.assertEqual(saved['motivoRecusa'], 'Prazo')
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos', 'POST', dict(saved, total=1))
+        self.assertEqual(error.exception.code, 400)
+
+        _, approved = self.request('/api/documentos', 'POST', dict(saved, status='Aprovado'))
+        self.assertNotIn('motivoRecusa', approved)
+        _, history = self.request('/api/documentos')
+        self.assertEqual(history[0]['status'], 'Aprovado')
+        self.assertNotIn('motivoRecusa', history[0])
+
     def test_numero_do_pedido_e_criado_somente_quando_salva(self):
         deadline = (date.today() + timedelta(days=2)).isoformat()
         payload = self.document("pedido-sem-numero")

@@ -430,8 +430,16 @@
   .status-enviado{ background:#e2eef7; color:#1b6ba1; }
   .status-aprovado{ background:#e2f1e8; color:var(--success); }
   .status-rejeitado{ background:#fbe7e3; color:var(--danger); }
+  .status-recusado{ background:#fbe7e3; color:var(--danger); }
 
   /* ---------- History ---------- */
+  #budgetRejectionField[hidden], #budgetReasonFilterField[hidden]{ display:none; }
+  body:not(.document-budget) #budgetHistoryFilters{ display:none; }
+  .budget-history-filters{ margin:0 0 12px; }
+  .budget-status-tabs{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  .budget-status-tabs button{ border:1px solid var(--line-strong); border-radius:20px; padding:7px 11px; background:var(--card); color:var(--text-soft); font:600 12px var(--font-body); cursor:pointer; }
+  .budget-status-tabs button[aria-pressed="true"]{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  #budgetReasonFilterField{ max-width:330px; }
   .history-list{ display:flex; flex-direction:column; gap:0; }
   .history-empty{
     padding:30px 10px;
@@ -621,6 +629,18 @@
           <select id="fStatus">
             <option value="Aguardando aprovação">Aguardando aprovação</option>
             <option value="Aprovado">Aprovado</option>
+            <option value="Recusado">Recusado</option>
+          </select>
+        </div>
+        <div class="field" style="grid-column:1 / -1;" id="budgetRejectionField" hidden>
+          <label for="fMotivoRecusa">Motivo da recusa</label>
+          <select id="fMotivoRecusa">
+            <option value="">Selecione o motivo</option>
+            <option value="Prazo">Prazo</option>
+            <option value="Valor">Valor</option>
+            <option value="Especificação do pedido">Especificação do pedido</option>
+            <option value="Demora da resposta INOVA">Demora da resposta INOVA</option>
+            <option value="Sem retorno do cliente">Sem retorno do cliente</option>
           </select>
         </div>
         <input type="hidden" id="fLoja" value="Loja G1">
@@ -703,6 +723,25 @@
       <div class="card no-print">
         <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
         <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos no servidor e podem ser consultados por usuários autorizados.</div>
+        <div class="budget-history-filters" id="budgetHistoryFilters">
+          <div class="budget-status-tabs" id="budgetStatusTabs" aria-label="Filtrar orçamentos por status">
+            <button type="button" data-status="" aria-pressed="true">Todos</button>
+            <button type="button" data-status="Aguardando aprovação" aria-pressed="false">Aguardando aprovação</button>
+            <button type="button" data-status="Aprovado" aria-pressed="false">Aprovado</button>
+            <button type="button" data-status="Recusado" aria-pressed="false">Recusado</button>
+          </div>
+          <div class="field" id="budgetReasonFilterField" hidden>
+            <label for="budgetReasonFilter">Motivo da recusa</label>
+            <select id="budgetReasonFilter">
+              <option value="">Todos os motivos</option>
+              <option value="Prazo">Prazo</option>
+              <option value="Valor">Valor</option>
+              <option value="Especificação do pedido">Especificação do pedido</option>
+              <option value="Demora da resposta INOVA">Demora da resposta INOVA</option>
+              <option value="Sem retorno do cliente">Sem retorno do cliente</option>
+            </select>
+          </div>
+        </div>
         <div class="history-list" id="historyList">
           <div class="history-empty">Nenhum documento salvo ainda.</div>
         </div>
@@ -819,6 +858,7 @@
     tipo: document.getElementById('fTipo'),
     data: document.getElementById('fData'),
     status: document.getElementById('fStatus'),
+    motivoRecusa: document.getElementById('fMotivoRecusa'),
     loja: document.getElementById('fLoja'),
     prazoEntrega: document.getElementById('fPrazoEntrega'),
     docNum: document.getElementById('docNumDisplay'),
@@ -835,6 +875,8 @@
     valorPago: document.getElementById('fValorPago'),
     valorRestante: document.getElementById('fValorRestante'),
     historyList: document.getElementById('historyList'),
+    budgetStatusTabs: document.getElementById('budgetStatusTabs'),
+    budgetReasonFilter: document.getElementById('budgetReasonFilter'),
   };
 
   let items = [];
@@ -846,13 +888,22 @@
   let savedBudgetDoc = null;
   let savedBudgetFingerprint = null;
   let docsCache = [];
-  const budgetStatuses = ['Aguardando aprovação', 'Aprovado'];
+  let historyStatusFilter = '';
+  const budgetStatuses = ['Aguardando aprovação', 'Aprovado', 'Recusado'];
   const orderStatuses = ['Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
+  const statusBadgeClasses = {Rascunho:'status-rascunho', Enviado:'status-enviado', Aprovado:'status-aprovado', Rejeitado:'status-rejeitado', Recusado:'status-recusado'};
 
   function syncWhatsAppButton(){
     const button = document.getElementById('btnCopiarWhatsApp');
     button.hidden = els.tipo.value !== 'Orçamento';
     button.disabled = !savedBudgetDoc || savedBudgetDoc.tipo !== 'Orçamento' || savedBudgetDoc.id !== currentDocId;
+  }
+
+  function syncRejectionField(){
+    const rejected = els.tipo.value === 'Orçamento' && els.status.value === 'Recusado';
+    document.getElementById('budgetRejectionField').hidden = !rejected;
+    els.motivoRecusa.required = rejected;
+    if(!rejected) els.motivoRecusa.value = '';
   }
 
   function syncDocumentPresentation(){
@@ -866,6 +917,7 @@
     els.status.value = selected && (statuses.includes(selected) || currentDocId) ? selected : statuses[0];
     document.body.classList.toggle('document-budget', !isOrder);
     document.getElementById('itemsTitle').innerHTML = `<span class="num">02</span> Itens do ${isOrder ? 'Pedido' : 'Orçamento'}`;
+    syncRejectionField();
     syncWhatsAppButton();
   }
 
@@ -1096,6 +1148,7 @@
   els.descReais.addEventListener('input', updateTotals);
   els.descPerc.addEventListener('input', updateTotals);
   els.valorPago.addEventListener('input', updateTotals);
+  els.status.addEventListener('change', syncRejectionField);
 
   els.tipo.addEventListener('change', ()=>{
     const titleText = Array.from(document.querySelector('.doc-meta-title').childNodes).find(node=>node.nodeType===Node.TEXT_NODE);
@@ -1118,6 +1171,7 @@
     document.getElementById('fPagamentos').value = '[]';
     els.validade.value = '10 dias';
     els.status.value = 'Aguardando aprovação';
+    els.motivoRecusa.value = '';
     els.loja.value = 'Loja G1';
     els.prazoEntrega.value = '';
     els.tipo.value = window.publigrafDocumentType || 'Orçamento';
@@ -1152,6 +1206,7 @@
       tipo: els.tipo.value,
       data: els.data.value,
       status,
+      motivoRecusa: els.tipo.value === 'Orçamento' && status === 'Recusado' ? els.motivoRecusa.value : null,
       loja: els.loja.value,
       prazoEntrega: els.prazoEntrega.value,
       criadoPor: currentCreator || window.publigrafCurrentUser || null,
@@ -1190,6 +1245,7 @@
       els.status.add(new Option(`${originalStatus} (status anterior)`, originalStatus));
     }
     els.status.value = originalStatus;
+    els.motivoRecusa.value = doc.motivoRecusa || '';
     els.loja.value = doc.loja || 'Loja G1';
     els.prazoEntrega.value = doc.prazoEntrega || '';
     els.nome.value = doc.cliente?.nome || '';
@@ -1219,36 +1275,58 @@
     showToast._h = setTimeout(()=> t.classList.remove('show'), 2400);
   }
 
-  async function refreshHistory(){
-    try{
-        // Sempre consulta a fonte compartilhada. O parâmetro evita que um
-        // navegador em outra loja reutilize uma resposta antiga em cache.
-        docsCache = await api('/api/documentos?_='+Date.now());
-        docsCache.sort((a,b)=> (b.number||0)-(a.number||0));
-        const historyType = window.publigrafDocumentType || els.tipo.value;
-        const visibleDocs = docsCache.filter(doc=>doc.tipo===historyType);
-        if(visibleDocs.length===0){
-        els.historyList.innerHTML = '<div class="history-empty">Nenhum documento salvo ainda.</div>';
-        return;
-      }
-        els.historyList.innerHTML = visibleDocs.map(d => `
-          <div class="history-item" data-num="${d.number}" data-id="${escapeHtml(d.id)}">
+  function renderHistory(){
+    const historyType = window.publigrafDocumentType || els.tipo.value;
+    const visibleDocs = docsCache.filter(doc => doc.tipo === historyType && (
+      historyType !== 'Orçamento' ||
+      (!historyStatusFilter || doc.status === historyStatusFilter) &&
+      (!historyStatusFilter || historyStatusFilter !== 'Recusado' ||
+        !els.budgetReasonFilter.value || doc.motivoRecusa === els.budgetReasonFilter.value)
+    ));
+    if(visibleDocs.length === 0){
+      els.historyList.innerHTML = `<div class="history-empty">${historyType === 'Orçamento' && docsCache.some(doc => doc.tipo === historyType) ? 'Nenhum orçamento encontrado para este filtro.' : 'Nenhum documento salvo ainda.'}</div>`;
+      return;
+    }
+    els.historyList.innerHTML = visibleDocs.map(d => `
+          <div class="history-item" data-num="${escapeHtml(d.number)}" data-id="${escapeHtml(d.id)}">
             <div class="hist-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
             </div>
             <div class="hist-main">
-              <div class="hist-title">${d.tipo} Nº ${String(d.number).padStart(6,'0')} ${d.cliente?.nome ? '· '+escapeHtml(d.cliente.nome) : ''}</div>
+              <div class="hist-title">${escapeHtml(d.tipo)} Nº ${escapeHtml(String(d.number).padStart(6,'0'))} ${d.cliente?.nome ? '· '+escapeHtml(d.cliente.nome) : ''}</div>
               <div class="hist-sub">
-                <span class="status-pill status-${(d.status||'rascunho').toLowerCase()}">${d.status||'Rascunho'}</span>
-                &nbsp;·&nbsp; ${d.data ? formatDateBR(d.data) : ''}
+                <span class="status-pill ${statusBadgeClasses[d.status || 'Rascunho'] || ''}">${escapeHtml(d.status||'Rascunho')}</span>
+                &nbsp;·&nbsp; ${d.data ? escapeHtml(formatDateBR(d.data)) : ''}
+                ${d.status === 'Recusado' && d.motivoRecusa ? `&nbsp;·&nbsp; ${escapeHtml(d.motivoRecusa)}` : ''}
               </div>
             </div>
             <div class="hist-value">${fmt(d.total||0)}</div>
-            <button class="hist-del no-print" title="Excluir" data-num="${d.number}" data-id="${d.id}">
+            <button class="hist-del no-print" title="Excluir" data-num="${escapeHtml(d.number)}" data-id="${escapeHtml(d.id)}">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg>
             </button>
           </div>
         `).join('');
+  }
+
+  els.budgetStatusTabs.addEventListener('click', event => {
+    const button = event.target.closest('button[data-status]');
+    if(!button) return;
+    historyStatusFilter = button.dataset.status;
+    els.budgetStatusTabs.querySelectorAll('button').forEach(tab => {
+      tab.setAttribute('aria-pressed', String(tab === button));
+    });
+    document.getElementById('budgetReasonFilterField').hidden = historyStatusFilter !== 'Recusado';
+    els.budgetReasonFilter.value = '';
+    renderHistory();
+  });
+  els.budgetReasonFilter.addEventListener('change', renderHistory);
+
+  async function refreshHistory(){
+    try{
+      // Consulta a fonte compartilhada sem reutilizar respostas antigas em cache.
+      docsCache = await api('/api/documentos?_='+Date.now());
+      docsCache.sort((a,b)=> (b.number||0)-(a.number||0));
+      renderHistory();
     }catch{
       els.historyList.innerHTML = '<div class="history-empty">Não foi possível carregar o banco de dados.</div>';
     }
@@ -1313,6 +1391,11 @@
       showToast('Informe a data de entrega do pedido');
       els.prazoEntrega.focus();
       return;
+    }
+    if(els.tipo.value === 'Orçamento' && els.status.value === 'Recusado' && !els.motivoRecusa.value){
+      showToast('Selecione o motivo da recusa');
+      els.motivoRecusa.focus();
+      return false;
     }
     const doc = collectDoc();
     try{
@@ -1425,6 +1508,7 @@
     button.disabled = true;
     const doc = collectDoc();
     doc.tipo = 'Pedido';
+    doc.motivoRecusa = null;
     doc.status = 'Enviar para produção';
     doc.data = todayISO();
     doc.prazoEntrega = deadline;
@@ -1466,6 +1550,7 @@
         <div class="print-dash"></div>
         <section class="print-title"><h1>${isOrder?'COMPROVANTE DE PEDIDO':'ORÇAMENTO'}</h1><p>DOCUMENTO INTERNO — NÃO É DOCUMENTO FISCAL</p></section>
         <section class="print-metadata"><div><span>Nº</span><strong>${number}</strong></div><div><span>Data</span><strong>${formatDateBR(doc.data)}</strong></div><div><span>Status</span><strong>${escapeHtml(doc.status||'—')}</strong></div></section>
+        ${!isOrder && doc.status === 'Recusado' && doc.motivoRecusa ? `<div class="print-payment-row"><span>Motivo da recusa</span><strong>${escapeHtml(doc.motivoRecusa)}</strong></div>` : ''}
         <div class="print-dash"></div>
         <section class="print-client"><strong>${escapeHtml(doc.cliente.nome||'Consumidor final')}</strong>${isOrder&&doc.cliente.doc?`<span>CPF/CNPJ: ${escapeHtml(doc.cliente.doc)}</span>`:''}${doc.cliente.telefone?`<span>Telefone: ${escapeHtml(doc.cliente.telefone)}</span>`:''}${doc.cliente.vendedor?`<span>Vendedor: ${escapeHtml(doc.cliente.vendedor)}</span>`:''}</section>
         <div class="print-dash"></div>

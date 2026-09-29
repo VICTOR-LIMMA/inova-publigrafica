@@ -15,6 +15,11 @@ from .errors import ValidationError
 from .sequences import SequenceService
 from .pricing import square_meter_line_total
 
+REJECTION_REASONS = {
+    "Prazo", "Valor", "Especificação do pedido", "Demora da resposta INOVA",
+    "Sem retorno do cliente",
+}
+
 
 class RecordService:
     def __init__(self, database_path: Path):
@@ -89,6 +94,7 @@ class RecordService:
                     elif isinstance(previous_client, dict):
                         data["cliente"] = dict(previous_client)
                 self._validate_document_delivery_date(data, existing is None)
+                self._validate_budget_rejection(data)
                 self._apply_square_meter_pricing(connection, data, previous_document)
                 self._apply_partial_delivery_status(data)
                 self._apply_payment_state(data)
@@ -170,6 +176,7 @@ class RecordService:
                 raise ValidationError("Este número de pedido já está em uso.")
             order = dict(data)
             order.pop("numero", None)
+            order.pop("motivoRecusa", None)
             order.update({
                 "id": record_id, "number": number, "status": "Enviar para produção",
                 "orcamentoOrigemNumero": str(row["numero"]),
@@ -322,7 +329,30 @@ class RecordService:
         return "pedido" if normalized.strip() == "pedido" else "orcamento"
 
     @staticmethod
+    def _validate_budget_rejection(document: dict[str, Any]) -> None:
+        if document.get("tipo") != "Orçamento":
+            return
+        if document.get("status") == "Recusado":
+            reason = str(document.get("motivoRecusa") or "").strip()
+            if reason not in REJECTION_REASONS:
+                raise ValidationError("Selecione um motivo válido para recusar o orçamento.")
+            document["motivoRecusa"] = reason
+        else:
+            document.pop("motivoRecusa", None)
+
+    @staticmethod
     def _validate_vendor_document_update(previous: dict[str, Any], incoming: dict[str, Any]) -> None:
+        if previous.get("tipo") == "Orçamento":
+            protected_budget = (
+                "numero", "number", "tipo", "data", "loja", "cliente", "items", "itens",
+                "descReais", "descPerc", "subtotal", "total", "validade", "formaPagamento",
+                "prazoEntrega", "valorPago", "valorRestante", "pagamentos", "criadoPor",
+            )
+            if any(previous.get(field) != incoming.get(field) for field in protected_budget):
+                raise ValidationError("Atendentes podem alterar apenas o status e o motivo da recusa de orçamentos salvos.")
+            if incoming.get("status") not in {"Aguardando aprovação", "Aprovado", "Recusado"}:
+                raise ValidationError("Status de orçamento inválido.")
+            return
         protected = (
             "numero", "number", "tipo", "data", "loja", "cliente", "descReais", "descPerc",
             "subtotal", "total", "validade", "formaPagamento", "criadoPor",
