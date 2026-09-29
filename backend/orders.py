@@ -7,7 +7,7 @@ from typing import Any
 from math import isfinite
 from .database import database_connection
 from .errors import ValidationError
-from .pricing import square_meter_unit_price
+from .pricing import square_meter_line_total
 
 STATUSES={"Aguardando aprovação","Aprovado","Aguardando pagamento","Enviar para produção","Aguardando Liberação de Produção","Produção","Aguardando acabamento","Pronto","Entregue","Cancelado"}
 class OrderService:
@@ -31,7 +31,7 @@ class OrderService:
    d=dict(row); d['itens']=[dict(x) for x in c.execute('SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY ordem',(id,))]; d['alteracoes']=[dict(x) for x in c.execute('SELECT * FROM pedido_alteracoes WHERE pedido_id=? ORDER BY criado_em DESC',(id,))]; d['historico']=[dict(x) for x in c.execute('SELECT historico_pedidos.*,usuarios.nome usuario_nome FROM historico_pedidos LEFT JOIN usuarios ON usuarios.id=historico_pedidos.usuario_id WHERE pedido_id=? ORDER BY criado_em DESC',(id,))]
   return d
  def save(self,data:Any,id:str|None=None,usuario_id:str|None=None):
-  values,items=self._prepare(data); now=self._now(); new=id is None; id=id or str(uuid4())
+  values,items=self._prepare(data,id); now=self._now(); new=id is None; id=id or str(uuid4())
   with database_connection(self.path) as c:
    c.execute('BEGIN IMMEDIATE')
    if new:
@@ -73,14 +73,18 @@ class OrderService:
    now=self._now();c.execute('UPDATE pedidos SET status=?,atualizado_em=? WHERE id=?',(status,now,id));self._history(c,id,usuario_id,'marcação como entregue' if status=='Entregue' else ('reabertura' if old['status']=='Cancelado' else 'alteração de status'),'status',old['status'],status,None,now)
   return self.get(id)
  def _history(self,c,pedido,usuario,acao,campo,anterior,novo,obs,now):c.execute('INSERT INTO historico_pedidos VALUES (?,?,?,?,?,?,?,?,?)',(str(uuid4()),pedido,usuario,acao,campo,str(anterior) if anterior is not None else None,str(novo) if novo is not None else None,obs,now))
- def _prepare(self,d:Any):
+ def _prepare(self,d:Any,existing_id:str|None=None):
   if not isinstance(d,dict): raise ValidationError('Dados do pedido inválidos.')
   status=str(d.get('status','Aguardando aprovação')); 
   if status not in STATUSES: raise ValidationError('Status inválido.')
   items=d.get('itens') or []
   if not isinstance(items,list) or not items: raise ValidationError('Informe ao menos um item.')
+  old_items=[]
+  if existing_id:
+   with database_connection(self.path) as connection:
+    old_items=connection.execute('SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY ordem',(existing_id,)).fetchall()
   out=[]; subtotal=0.0
-  for x in items:
+  for index,x in enumerate(items):
    if not isinstance(x,dict): raise ValidationError('Item do pedido inválido.')
    try: q=float(x.get('quantidade',0)); v=float(x.get('valor_unitario',0))
    except: raise ValidationError('Quantidade ou valor unitário inválido.')
@@ -103,9 +107,17 @@ class OrderService:
      minimum=product['preco_minimo']
     else:
      try: minimum=float(x.get('preco_minimo') or 45)
-     except (TypeError,ValueError): raise ValidationError('Preço mínimo por peça inválido.')
-    if not isfinite(minimum) or minimum<=0: raise ValidationError('Preço mínimo por peça inválido.')
-    total=round(q*square_meter_unit_price(area,v,minimum),2)
+     except (TypeError,ValueError): raise ValidationError('Preço mínimo do item inválido.')
+    if not isfinite(minimum) or minimum<=0: raise ValidationError('Preço mínimo do item inválido.')
+    total=square_meter_line_total(area,q,v,minimum)
+    if index<len(old_items):
+     old=old_items[index]
+     if (old['unidade']=='metro_quadrado' and old['produto_id']==(x.get('produto_id') or None)
+         and old['quantidade']==q and old['largura']==w and old['altura']==h
+         and old['valor_unitario']==v
+         and (x.get('produto_id') or old['preco_minimo'] in (None,minimum))):
+      total=old['valor_total']
+      minimum=old['preco_minimo'] or minimum
    else: minimum=None; total=round(q*v,2)
    subtotal+=total; out.append({'produto_id':x.get('produto_id') or None,'descricao':str(x['descricao']).strip(),'quantidade':q,'unidade':unit,'largura':w,'altura':h,'area':area,'valor_unitario':v,'valor_total':total,'preco_minimo':minimum,'acabamento':str(x.get('acabamento','')),'observacoes':str(x.get('observacoes',''))})
   dv=max(0,float(d.get('desconto_valor',0) or 0)); dp=max(0,min(100,float(d.get('desconto_percentual',0) or 0))); total=max(0,subtotal-dv-subtotal*dp/100); paid=max(0,float(d.get('valor_pago',0) or 0))

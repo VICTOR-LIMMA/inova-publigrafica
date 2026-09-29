@@ -172,9 +172,9 @@ class CatalogService:
         try:
             minimum = float(data.get("preco_minimo", 0) if unit == "metro_quadrado" else 0)
         except (TypeError, ValueError) as error:
-            raise ValidationError("Informe o preço mínimo por peça do produto vendido por m².") from error
+            raise ValidationError("Informe o preço mínimo do item para o produto vendido por m².") from error
         if unit == "metro_quadrado" and (not math.isfinite(minimum) or minimum <= 0):
-            raise ValidationError("Informe um preço mínimo por peça maior que zero para o produto vendido por m².")
+            raise ValidationError("Informe um preço mínimo do item maior que zero para o produto vendido por m².")
         return {
             "categoria_id": category_id, "nome": self._required(data, "nome"), "descricao": self._text(data, "descricao"),
             "unidade_venda": unit, "preco_padrao": price, "preco_minimo": minimum,

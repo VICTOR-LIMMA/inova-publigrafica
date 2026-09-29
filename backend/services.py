@@ -13,7 +13,7 @@ from typing import Any
 from .database import database_connection
 from .errors import ValidationError
 from .sequences import SequenceService
-from .pricing import square_meter_unit_price
+from .pricing import square_meter_line_total
 
 
 class RecordService:
@@ -77,7 +77,7 @@ class RecordService:
                     self._validate_vendor_document_update(previous_document, data)
             if category == "documento":
                 self._validate_document_delivery_date(data, existing is None)
-                self._apply_square_meter_pricing(connection, data)
+                self._apply_square_meter_pricing(connection, data, previous_document)
                 self._apply_partial_delivery_status(data)
                 self._apply_payment_state(data)
                 previous_creator = (previous_document or {}).get("criadoPor")
@@ -164,7 +164,7 @@ class RecordService:
                 "orcamentoOrigemData": original.get("data") or "",
                 "criadoPor": creator or {key: actor.get(key) for key in ("id", "nome", "login")},
             })
-            self._apply_square_meter_pricing(connection, order)
+            self._apply_square_meter_pricing(connection, order, original)
             self._apply_partial_delivery_status(order)
             self._apply_payment_state(order)
             timestamp = datetime.now(timezone.utc).isoformat()
@@ -186,7 +186,7 @@ class RecordService:
             )
         return result.rowcount > 0
 
-    def _apply_square_meter_pricing(self, connection, document: dict[str, Any]) -> None:
+    def _apply_square_meter_pricing(self, connection, document: dict[str, Any], previous: dict[str, Any] | None = None) -> None:
         items = document.get("items")
         if not isinstance(items, list) or not any(
             isinstance(item, dict) and item.get("unidade") == "metro_quadrado" for item in items
@@ -194,7 +194,10 @@ class RecordService:
             return
 
         subtotal = 0.0
-        for item in items:
+        old_items = previous.get("items", []) if isinstance(previous, dict) else []
+        if not isinstance(old_items, list):
+            old_items = []
+        for index, item in enumerate(items):
             if not isinstance(item, dict):
                 raise ValidationError("Itens do documento inválidos.")
             try:
@@ -225,12 +228,31 @@ class RecordService:
                     try:
                         minimum = float(item.get("preco_minimo") or 45)
                     except (TypeError, ValueError) as error:
-                        raise ValidationError("Preço mínimo por peça inválido.") from error
+                        raise ValidationError("Preço mínimo do item inválido.") from error
                 if not math.isfinite(minimum) or minimum <= 0:
-                    raise ValidationError("Preço mínimo por peça inválido.")
+                    raise ValidationError("Preço mínimo do item inválido.")
+                previous_item = old_items[index] if index < len(old_items) and isinstance(old_items[index], dict) else None
+                unchanged = previous_item is not None and all(
+                    str(item.get(key, "")) == str(previous_item.get(key, ""))
+                    for key in ("produto_id", "qtd", "largura_cm", "altura_cm", "preco_m2", "preco_minimo")
+                )
+                if unchanged:
+                    try:
+                        line_total = float(previous_item.get("valorTotal", quantity * float(previous_item.get("valor", 0))))
+                    except (TypeError, ValueError):
+                        unchanged = False
+                    else:
+                        unchanged = math.isfinite(line_total) and line_total >= 0
+                        if unchanged:
+                            minimum = float(previous_item.get("preco_minimo") or minimum)
+                if not unchanged:
+                    line_total = square_meter_line_total(width * height / 10000, quantity, rate, minimum)
                 item["preco_minimo"] = minimum
-                item["valor"] = price = square_meter_unit_price(width * height / 10000, rate, minimum)
-            subtotal += quantity * price
+                item["valorTotal"] = line_total
+                item["valor"] = line_total / quantity
+                subtotal += line_total
+            else:
+                subtotal += quantity * price
 
         try:
             fixed_discount = float(document.get("descReais") or 0)

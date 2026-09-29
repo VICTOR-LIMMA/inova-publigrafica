@@ -355,7 +355,7 @@ class ApiTestCase(unittest.TestCase):
         _, cancelled = self.request(f"/api/pedidos/{created['id']}/cancelar", "POST", {"motivo_cancelamento":"Cliente desistiu"})
         self.assertEqual(cancelled["status"], "Cancelado"); self.assertTrue(cancelled["cancelado_em"])
 
-    def test_pedido_por_metro_quadrado_em_centimetros_aplica_minimo_por_peca(self):
+    def test_pedido_por_metro_quadrado_aplica_minimo_ao_total_da_quantidade(self):
         _, category = self.request('/api/categorias', 'POST', {'nome': 'Banners'})
         _, product = self.request('/api/produtos', 'POST', {
             'categoria_id': category['id'], 'nome': 'Banner em lona',
@@ -367,7 +367,7 @@ class ApiTestCase(unittest.TestCase):
             'unidade_venda': 'metro_quadrado', 'preco_padrao': 100, 'preco_minimo': 45,
         })
         _, order = self.request('/api/pedidos', 'POST', {'itens': [
-            {'produto_id': product['id'], 'descricao': product['nome'], 'quantidade': 2,
+            {'produto_id': product['id'], 'descricao': product['nome'], 'quantidade': 3,
              'unidade': 'metro_quadrado', 'largura': 50, 'altura': 70,
              'medida_unidade': 'cm', 'valor_unitario': 100, 'preco_minimo': 1},
             {'produto_id': second_product['id'], 'descricao': second_product['nome'], 'quantidade': 1,
@@ -378,11 +378,11 @@ class ApiTestCase(unittest.TestCase):
         ]})
         self.assertEqual(order['itens'][0]['area'], 0.35)
         self.assertEqual((order['itens'][0]['largura'], order['itens'][0]['altura']), (0.5, 0.7))
-        self.assertEqual([item['valor_total'] for item in order['itens']], [140, 45, 64])
+        self.assertEqual([item['valor_total'] for item in order['itens']], [105, 45, 64])
         self.assertEqual([item['preco_minimo'] for item in order['itens'][:2]], [70, 45])
-        self.assertEqual((order['subtotal'], order['total'], order['saldo']), (249, 249, 249))
+        self.assertEqual((order['subtotal'], order['total'], order['saldo']), (214, 214, 214))
         _, duplicated = self.request(f"/api/pedidos/{order['id']}/duplicar", 'POST', {})
-        self.assertEqual(duplicated['total'], 249)
+        self.assertEqual(duplicated['total'], 214)
         with self.assertRaises(HTTPError) as missing_minimum:
             self.request('/api/produtos', 'POST', {'categoria_id': category['id'], 'nome': 'Sem mínimo',
                 'unidade_venda': 'metro_quadrado', 'preco_padrao': 100})
@@ -393,6 +393,22 @@ class ApiTestCase(unittest.TestCase):
                 'largura': 50, 'valor_unitario': 100,
             }]})
         self.assertEqual(error.exception.code, 400)
+
+    def test_adesivos_pequenos_somam_area_antes_do_minimo(self):
+        _, category = self.request('/api/categorias', 'POST', {'nome': 'Adesivos'})
+        _, product = self.request('/api/produtos', 'POST', {
+            'categoria_id': category['id'], 'nome': 'Adesivo por m²',
+            'unidade_venda': 'metro_quadrado', 'preco_padrao': 100, 'preco_minimo': 69,
+        })
+        for quantity, width, expected in [(1, 5, 69), (2, 5, 69), (100, 5, 69),
+                                          (300, 3, 69), (1000, 3, 90)]:
+            _, order = self.request('/api/pedidos', 'POST', {'itens': [{
+                'produto_id': product['id'], 'descricao': product['nome'],
+                'quantidade': quantity, 'unidade': 'metro_quadrado', 'largura': width,
+                'altura': width, 'medida_unidade': 'cm', 'valor_unitario': 100,
+            }]})
+            self.assertEqual(order['itens'][0]['valor_total'], expected)
+            self.assertEqual(order['total'], expected)
 
     def test_documento_por_metro_quadrado_recalcula_preco_e_conversao(self):
         _, category = self.request('/api/categorias', 'POST', {'nome': 'Impressos'})
@@ -405,12 +421,66 @@ class ApiTestCase(unittest.TestCase):
                                   'unidade': 'metro_quadrado', 'largura_cm': 50,
                                   'altura_cm': 70, 'preco_m2': 100, 'preco_minimo': 1}]})
         _, saved = self.request('/api/documentos', 'POST', budget)
-        self.assertEqual((saved['items'][0]['valor'], saved['subtotal'], saved['total']), (60, 120, 120))
+        self.assertEqual((saved['items'][0]['valor'], saved['items'][0]['valorTotal'], saved['subtotal'], saved['total']),
+                         (35, 70, 70, 70))
         self.assertEqual(saved['items'][0]['preco_minimo'], 60)
         order = dict(saved, tipo='Pedido', prazoEntrega=(date.today() + timedelta(days=2)).isoformat())
         _, converted = self.request('/api/documentos/orcamento-medido/converter-pedido', 'POST', order)
-        self.assertEqual((converted['items'][0]['valor'], converted['total'], converted['valorRestante']),
-                         (60, 120, 120))
+        self.assertEqual((converted['items'][0]['valor'], converted['items'][0]['valorTotal'],
+                          converted['total'], converted['valorRestante']), (35, 70, 70, 70))
+
+    def test_orcamento_de_adesivos_pequenos_aplica_minimo_uma_vez(self):
+        budget = self.document('orcamento-adesivos-m2')
+        budget.update({'tipo': 'Orçamento', 'subtotal': 1, 'total': 1,
+                       'items': [{'desc': 'Adesivos 5x5', 'qtd': 100, 'valor': 1,
+                                  'unidade': 'metro_quadrado', 'largura_cm': 5,
+                                  'altura_cm': 5, 'preco_m2': 100, 'preco_minimo': 69}]})
+        _, saved = self.request('/api/documentos', 'POST', budget)
+        self.assertEqual((saved['items'][0]['valorTotal'], saved['total']), (69, 69))
+        saved['items'][0]['qtd'] = 1000
+        _, repriced = self.request('/api/documentos', 'POST', saved)
+        self.assertEqual((repriced['items'][0]['valorTotal'], repriced['total']), (250, 250))
+
+    def test_orcamento_legado_nao_muda_de_valor_ao_atualizar_status(self):
+        old = self.document('orcamento-m2-antigo')
+        old.update({'tipo': 'Orçamento', 'status': 'Aguardando aprovação',
+                    'subtotal': 120, 'total': 120,
+                    'items': [{'desc': 'Adesivo', 'qtd': 2, 'valor': 60,
+                               'unidade': 'metro_quadrado', 'largura_cm': 5,
+                               'altura_cm': 5, 'preco_m2': 100, 'preco_minimo': 60}]})
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute("INSERT INTO registros (id,categoria,numero,cliente,status,atualizado_em,dados_json) VALUES (?,?,?,?,?,?,?)",
+                               (old['id'], 'documento', old['numero'], '', old['status'], '', json.dumps(old)))
+        updated = dict(old, status='Aprovado')
+        _, saved = self.request('/api/documentos', 'POST', updated)
+        self.assertEqual((saved['items'][0]['valorTotal'], saved['subtotal'], saved['total']), (120, 120, 120))
+        updated['items'][0]['qtd'] = 100
+        _, repriced = self.request('/api/documentos', 'POST', updated)
+        self.assertEqual((repriced['items'][0]['valorTotal'], repriced['total']), (60, 60))
+
+    def test_pedido_antigo_mantem_preco_ao_atualizar_pagamento(self):
+        _, category = self.request('/api/categorias', 'POST', {'nome': 'Adesivos'})
+        _, product = self.request('/api/produtos', 'POST', {
+            'categoria_id': category['id'], 'nome': 'Adesivo',
+            'unidade_venda': 'metro_quadrado', 'preco_padrao': 100, 'preco_minimo': 69,
+        })
+        payload = {'itens': [{'produto_id': product['id'], 'descricao': 'Adesivo',
+                             'quantidade': 2, 'unidade': 'metro_quadrado',
+                             'largura': 5, 'altura': 5, 'medida_unidade': 'cm',
+                             'valor_unitario': 100}]}
+        _, order = self.request('/api/pedidos', 'POST', payload)
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute('UPDATE pedido_itens SET valor_total=138 WHERE pedido_id=?', (order['id'],))
+            connection.execute('UPDATE pedidos SET subtotal=138,total=138,saldo=138 WHERE id=?', (order['id'],))
+        product['preco_minimo'] = 80
+        self.request(f"/api/produtos/{product['id']}", 'PUT', product)
+        payload['valor_pago'] = 20
+        _, edited = self.request(f"/api/pedidos/{order['id']}", 'PUT', payload)
+        self.assertEqual((edited['itens'][0]['valor_total'], edited['itens'][0]['preco_minimo'],
+                          edited['total'], edited['saldo']), (138, 69, 138, 118))
+        payload['itens'][0]['quantidade'] = 1000
+        _, repriced = self.request(f"/api/pedidos/{order['id']}", 'PUT', payload)
+        self.assertEqual((repriced['itens'][0]['valor_total'], repriced['total']), (250, 250))
 
     def test_pedidos_vendidos_em_paralelo_recebem_numeros_distintos(self):
         payload = {"itens": [{"descricao": "Banner", "quantidade": 1, "valor_unitario": 50}]}

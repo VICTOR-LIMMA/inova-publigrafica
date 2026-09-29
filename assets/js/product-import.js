@@ -21,7 +21,7 @@
       descricao: field(row, ['descricao', 'detalhes']),
       unidade_venda: field(row, ['unidade_venda', 'unidade', 'unidade_de_venda']),
       preco_padrao: field(row, ['preco_padrao', 'preco', 'valor', 'valor_padrao']),
-      preco_minimo: field(row, ['preco_minimo', 'valor_minimo', 'minimo_por_peca']),
+      preco_minimo: field(row, ['preco_minimo', 'valor_minimo', 'minimo_do_item', 'minimo_por_peca']),
       permite_medida: field(row, ['permite_medida', 'permite_informar_medidas', 'medidas']),
       ativo: field(row, ['ativo', 'cadastro_ativo']),
     }));

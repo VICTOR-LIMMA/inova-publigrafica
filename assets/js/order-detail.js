@@ -70,6 +70,15 @@
     const paid = Number(current.valorPago || 0);
     const remaining = Math.max(0, Number(current.valorRestante ?? total - paid));
     const items = Array.isArray(current.items) ? current.items : [];
+    const itemRows = items.length ? items.map((item, index) => {
+      const quantity = Number(item.qtd) || 0;
+      const measured = item.unidade === 'metro_quadrado';
+      const amount = measured && item.valorTotal != null ? Number(item.valorTotal) : quantity * (Number(item.valor) || 0);
+      const detail = measured
+        ? `${quantity} peça(s) · ${escapeHtml(item.largura_cm)} × ${escapeHtml(item.altura_cm)} cm · ${money(item.preco_m2)} /m²`
+        : `${quantity} unidade(s) · ${money(item.valor || 0)} cada`;
+      return `<article class="order-detail-item"><div><strong>${escapeHtml(item.desc || 'Item sem descrição')}</strong><small>${detail}</small></div><strong class="order-detail-item-value">${money(amount)}</strong><label><span class="sr-only">Situação de entrega do item ${index + 1}</span><select data-item-delivery="${index}">${optionList(deliveryOptions, item.entregaStatus || 'Pendente')}</select></label></article>`;
+    }).join('') : '<div class="history-empty">Nenhum item registrado neste pedido.</div>';
     view.innerHTML = `<section class="order-detail" aria-label="Detalhes do pedido">
       <header class="order-detail-head">
         <div><p class="order-detail-eyebrow">Acompanhamento do pedido</p><h2>Pedido Nº ${escapeHtml(String(current.number || '').padStart(6, '0'))}</h2><p>Altere o andamento, a entrega de cada item e registre pagamentos sem editar o pedido inteiro.</p></div>
@@ -81,7 +90,7 @@
             <div class="order-detail-summary"><div class="order-detail-meta"><span>Cliente</span><strong>${escapeHtml(client.nome || 'Consumidor final')}</strong></div><div class="order-detail-meta"><span>Telefone</span><strong>${escapeHtml(client.telefone || 'Não informado')}</strong></div><div class="order-detail-meta"><span>Vendedor</span><strong>${escapeHtml(client.vendedor || 'Não informado')}</strong></div><div class="order-detail-meta"><span>Entrega prevista</span><strong>${dateBR(current.prazoEntrega)}</strong></div></div>
             <div class="order-detail-status"><label class="field"><span>Status do pedido</span><select id="orderDetailStatus">${optionList(statusOptions, current.status)}</select></label><span class="status-badge status-${String(current.status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(current.status || '')}</span></div><p id="orderDetailSaveNote" class="order-detail-save-note"></p>
           </section>
-          <section class="order-detail-card"><h3 class="order-detail-section-title"><span>02</span>Itens e entrega</h3><div class="order-detail-items">${items.length ? items.map((item, index) => `<article class="order-detail-item"><div><strong>${escapeHtml(item.desc || 'Item sem descrição')}</strong><small>${Number(item.qtd || 0)} unidade(s) · ${money(item.valor || 0)} cada</small></div><strong class="order-detail-item-value">${money((Number(item.qtd) || 0) * (Number(item.valor) || 0))}</strong><label><span class="sr-only">Situação de entrega do item ${index + 1}</span><select data-item-delivery="${index}">${optionList(deliveryOptions, item.entregaStatus || 'Pendente')}</select></label></article>`).join('') : '<div class="history-empty">Nenhum item registrado neste pedido.</div>'}</div></section>
+          <section class="order-detail-card"><h3 class="order-detail-section-title"><span>02</span>Itens e entrega</h3><div class="order-detail-items">${itemRows}</div></section>
         </div>
         <aside class="order-detail-card"><h3 class="order-detail-section-title"><span>R$</span>Financeiro</h3><div class="order-detail-total"><span>Total geral</span><strong>${money(total)}</strong></div><div class="order-detail-money"><div><span>Já pago</span><strong>${money(paid)}</strong></div><div class="remaining"><span>Valor restante</span><strong>${money(remaining)}</strong></div></div>${paymentList(current)}${remaining > 0.005 ? `<div class="order-detail-payment"><label class="field"><span>Forma de pagamento</span><select id="orderDetailPaymentMethod">${optionList(paymentOptions, current.formaPagamento || 'PIX')}</select></label><label class="field"><span>Valor recebido</span><input id="orderDetailPaymentValue" type="number" min="0.01" max="${remaining}" step="0.01" value="${remaining}"></label><button type="button" class="btn btn-primary" id="orderDetailAddPayment">Registrar pagamento</button></div>` : '<p class="order-detail-save-note">Pedido quitado. Ele pode ser marcado como retirado.</p>'}</aside>
       </div>
