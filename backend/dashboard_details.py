@@ -32,6 +32,7 @@ class DashboardDetailsService:
         self.database_path = database_path
 
     def list(self, query, user):
+        # O detalhe usa o mesmo conjunto geral de pedidos do dashboard.
         detail_type = str(query.get("tipo", [""])[0] or "").strip()
         if detail_type not in DETAIL_TYPES:
             raise ValidationError("Indicador do dashboard inválido.")
@@ -66,11 +67,6 @@ class DashboardDetailsService:
         quick = [self._quick_sale(dict(row)) for row in quick_sales]
         orders = [item for item in orders if item]
 
-        if user["perfil"] == "vendedor":
-            orders = [item for item in orders if (item.get("vendedor_id") or item.get("criador_id")) in {None, user["id"]}]
-            budgets = [item for item in budgets if item.get("criador_id") in {None, user["id"]}]
-            quick = [item for item in quick if (item.get("vendedor_id") or item.get("criador_id")) == user["id"]]
-
         status_filter = str(query.get("status", [""])[0] or "").strip()
         if status_filter and detail_type != "receber":
             orders = [item for item in orders if item["status"] == status_filter]
@@ -102,10 +98,6 @@ class DashboardDetailsService:
         elif detail_type == "receber":
             loja = str(query.get("loja", [""])[0] or "")
             vendedor = str(query.get("vendedor", [""])[0] or "")
-            if user["perfil"] == "gerente":
-                loja = user["loja_id"] or "__nenhuma__"
-            if user["perfil"] == "vendedor":
-                vendedor = user["id"]
             items = [
                 item for item in orders if item["saldo"] > 0
                 and (item["origem"] != "pedido_estruturado" or (
@@ -116,8 +108,7 @@ class DashboardDetailsService:
             items.extend(
                 item for item in quick if item["saldo"] > 0
                 and (not loja or item["loja"] == loja)
-                and (user["perfil"] != "vendedor"
-                     or (item["vendedor_id"] or item["criador_id"]) == user["id"])
+                and (not vendedor or (item["vendedor_id"] or item["criador_id"]) == vendedor)
             )
         elif detail_type == "vendas_rapidas":
             items = [item for item in quick if in_period(item)]

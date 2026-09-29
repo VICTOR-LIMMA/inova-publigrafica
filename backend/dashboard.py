@@ -14,6 +14,7 @@ class DashboardService:
         self.path = path
 
     def data(self, query, user):
+        # A rota exige login; todos os perfis veem os mesmos lançamentos.
         loja = query.get("loja", [""])[0]
         vendedor = query.get("vendedor", [""])[0]
         status_filter = query.get("status", [""])[0].strip()
@@ -23,11 +24,6 @@ class DashboardService:
         if not inicio and not fim:
             inicio = (date.today() - timedelta(days=6)).isoformat()
             fim = today
-        if user["perfil"] == "gerente":
-            loja = user["loja_id"] or "__nenhuma__"
-        if user["perfil"] == "vendedor":
-            vendedor = user["id"]
-
         scope_where, scope_args = [], []
         for field, value in (("loja_id", loja), ("vendedor_id", vendedor)):
             if value:
@@ -50,9 +46,9 @@ class DashboardService:
         if loja:
             quick_scope_where.append("loja = ?")
             quick_scope_args.append(loja)
-        if user["perfil"] == "vendedor":
+        if vendedor:
             quick_scope_where.append("COALESCE(vendedor_id, usuario_id) = ?")
-            quick_scope_args.append(user["id"])
+            quick_scope_args.append(vendedor)
         quick_scope_sql_where = " WHERE " + " AND ".join(quick_scope_where)
         quick_where, quick_args = list(quick_scope_where), list(quick_scope_args)
         if inicio:
@@ -119,9 +115,6 @@ class DashboardService:
                 document = json.loads(row["dados_json"])
             except (TypeError, ValueError, json.JSONDecodeError):
                 continue
-            creator = document.get("criadoPor") or {}
-            if user["perfil"] == "vendedor" and creator.get("id") not in {None, user["id"]}:
-                continue
             document_date = str(document.get("data") or "")
             if document.get("tipo") == "Orçamento":
                 # A carteira de orçamentos cobre todas as datas e todos os status.
@@ -182,9 +175,6 @@ class DashboardService:
         result["vendas_por_dia"] = [
             {"data": day, "total": total} for day, total in sorted(sales_by_day.items())
         ]
-        if user["perfil"] == "producao":
-            for field in ("vendas_dia", "vendas_mes", "recebido_mes", "saldo_a_receber", "valor_pedidos_total", "saldo_total", "total_vendido", "pago_total", "valores_a_receber", "vendas_rapidas_total", "vendas_rapidas_recebido", "valor_orcamentos_aprovacao", "valor_orcamentos_total"):
-                result.pop(field, None)
         return result
 
     @staticmethod

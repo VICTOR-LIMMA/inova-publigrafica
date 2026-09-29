@@ -574,6 +574,70 @@ class ApiTestCase(unittest.TestCase):
         _, production_status = self.request(f'/api/dashboard/detalhes?tipo=status_producao&{period}')
         self.assertEqual(production_status['itens'][0]['status'], 'Produção')
 
+    def test_dashboard_e_pedidos_sao_gerais_para_todos_os_vendedores(self):
+        today = date.today().isoformat()
+        period = f'inicio={today}&fim={today}'
+        admin_token = self.token
+        _, admin_order = self.request('/api/pedidos', 'POST', {
+            'data_pedido': today, 'valor_pago': 10,
+            'itens': [{'descricao': 'Impressão', 'quantidade': 1, 'valor_unitario': 30}],
+        })
+        admin_budget = self.document('orcamento-geral-admin')
+        admin_budget.update({'tipo': 'Orçamento', 'data': today, 'total': 60})
+        self.request('/api/documentos', 'POST', admin_budget)
+
+        self.auth.create_user('Atendimento Um', 'atendimento.um', 'senha-segura', 'vendedor')
+        self.auth.create_user('Atendimento Dois', 'atendimento.dois', 'senha-segura', 'vendedor')
+        first_token, _ = self.auth.login('atendimento.um', 'senha-segura')
+        second_token, _ = self.auth.login('atendimento.dois', 'senha-segura')
+        self.token = second_token
+        _, second_order = self.request('/api/pedidos', 'POST', {
+            'data_pedido': today, 'itens': [{'descricao': 'Xerox', 'quantidade': 1, 'valor_unitario': 40}],
+        })
+        second_budget = self.document('orcamento-geral-segundo')
+        second_budget.update({'numero': '000002', 'tipo': 'Orçamento', 'data': today, 'total': 80})
+        self.request('/api/documentos', 'POST', second_budget)
+        legacy_order = self.document('pedido-geral-segundo')
+        legacy_order.update({
+            'tipo': 'Pedido', 'data': today, 'status': 'Enviar para produção',
+            'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+            'total': 50, 'valorPago': 5, 'valorRestante': 45,
+            'pagamentos': [{'valor': 5, 'forma': 'PIX'}],
+            'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 50}],
+        })
+        self.request('/api/documentos', 'POST', legacy_order)
+        self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Cópias', 'valor_vendido': 20, 'valor_pago': 10,
+            'forma_pagamento': 'PIX', 'loja': 'Loja G1', 'data_venda': today,
+        })
+
+        self.token = admin_token
+        _, expected = self.request(f'/api/dashboard?{period}')
+        self.assertEqual((expected['pedidos_total'], expected['orcamentos_total'],
+                          expected['valor_pedidos_total'], expected['vendas_rapidas_total']),
+                         (3, 2, 120, 20))
+        keys = ('pedidos_total', 'valor_pedidos_total', 'orcamentos_total',
+                'valor_orcamentos_total', 'vendas_rapidas_total', 'total_vendido',
+                'valores_a_receber', 'por_status')
+        for token in (first_token, second_token):
+            self.token = token
+            _, dashboard = self.request(f'/api/dashboard?{period}')
+            self.assertEqual({key: dashboard[key] for key in keys}, {key: expected[key] for key in keys})
+            _, structured = self.request('/api/pedidos?por_pagina=20')
+            self.assertEqual({item['id'] for item in structured['dados']},
+                             {admin_order['id'], second_order['id']})
+            self.assertEqual(self.request(f"/api/pedidos/{admin_order['id']}")[0], 200)
+            _, documents = self.request('/api/documentos')
+            self.assertEqual({item['id'] for item in documents},
+                             {'orcamento-geral-admin', 'orcamento-geral-segundo', 'pedido-geral-segundo'})
+            for detail_type, count in (('vendas', 3), ('orcamentos', 2), ('receber', 4), ('vendas_rapidas', 1)):
+                _, details = self.request(f'/api/dashboard/detalhes?tipo={detail_type}&{period}')
+                self.assertEqual(len(details['itens']), count)
+        self.token = first_token
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos/pedido-geral-segundo', 'DELETE')
+        self.assertEqual(error.exception.code, 403)
+
     def test_dashboard_concilia_orcamento_pedido_e_venda_rapida(self):
         today = date.today().isoformat()
         budget = self.document('orcamento-pendente')
