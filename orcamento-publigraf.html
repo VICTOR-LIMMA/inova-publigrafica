@@ -1336,10 +1336,32 @@
 
   function budgetWhatsAppMessage(doc){
     const name = String(doc.cliente?.nome || '').trim().replace(/\s+/g, ' ');
+    const items = Array.isArray(doc.items) ? doc.items : [];
+    const lineTotal = item=>{
+      const measured = Number(item.valorTotal);
+      return item.unidade === 'metro_quadrado' && item.valorTotal != null && Number.isFinite(measured)
+        ? measured : (Number(item.qtd) || 0) * (Number(item.valor) || 0);
+    };
+    const itemLines = items.map((item, index)=>{
+      const quantity = Number(item.qtd) || 0;
+      const description = String(item.desc || `Item ${index+1}`).trim().replace(/\s+/g, ' ');
+      const width = Number(item.largura_cm), height = Number(item.altura_cm);
+      const size = item.unidade === 'metro_quadrado' && width > 0 && height > 0
+        ? ` (${width.toLocaleString('pt-BR', {maximumFractionDigits:2})} × ${height.toLocaleString('pt-BR', {maximumFractionDigits:2})} cm)` : '';
+      return `📌 ${quantity.toLocaleString('pt-BR', {maximumFractionDigits:2})}x ${description}${size} — ${fmt(lineTotal(item))}`;
+    });
+    const storedSubtotal = Number(doc.subtotal);
+    const subtotal = Number.isFinite(storedSubtotal)
+      ? storedSubtotal : items.reduce((sum, item)=>sum + lineTotal(item), 0);
+    const discount = Math.max(0, subtotal - (Number(doc.total) || 0));
     return [
       '📄 Segue abaixo orçamento solicitado:',
       ...(name ? ['', `*Cliente:* ${name}`] : []),
       '',
+      '*Itens do Orçamento:*',
+      ...(itemLines.length ? itemLines : ['Nenhum item informado.']),
+      '',
+      ...(discount > .005 ? [`*Desconto - ${fmt(discount)}*`, ''] : []),
       `*Total do Orçamento - ${fmt(Number(doc.total) || 0)}*`,
       '',
       '*Formas de Pagamento:*💰',
