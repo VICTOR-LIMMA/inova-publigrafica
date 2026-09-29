@@ -36,7 +36,7 @@ class QuickSaleService:
         if paid > value:
             raise ValidationError("O valor pago não pode ser maior que o valor vendido.")
         with database_connection(self.database_path) as connection:
-            seller, seller_id = self._seller(payload, user, connection)
+            seller, seller_id = user["nome"], user["id"]
             if client_id:
                 registered = connection.execute(
                     "SELECT nome FROM clientes WHERE id = ? AND ativo = 1", (client_id,)
@@ -183,29 +183,6 @@ class QuickSaleService:
             (sale_id,),
         ).fetchone()[0]
         connection.execute("UPDATE vendas_rapidas SET valor_pago = ? WHERE id = ?", (total, sale_id))
-
-    @staticmethod
-    def _seller(payload, user, connection):
-        selected_id = str(payload.get("vendedor_id") or "").strip()
-        if user["perfil"] == "vendedor":
-            if selected_id and selected_id != user["id"]:
-                raise ValidationError("O atendente deve usar o próprio cadastro.")
-            selected_id = user["id"]
-        elif not selected_id:
-            name = str(payload.get("vendedor") or user.get("nome") or "").strip()
-            matches = connection.execute(
-                "SELECT id FROM usuarios WHERE LOWER(nome)=LOWER(?) AND ativo=1 AND perfil IN ('vendedor','administrador')",
-                (name,),
-            ).fetchall()
-            if len(matches) == 1:
-                selected_id = matches[0]["id"]
-        seller = connection.execute(
-            "SELECT id,nome FROM usuarios WHERE id=? AND ativo=1 AND perfil IN ('vendedor','administrador')",
-            (selected_id,),
-        ).fetchone()
-        if not seller:
-            raise ValidationError("Selecione um atendente cadastrado e ativo.")
-        return seller["nome"], seller["id"]
 
     @staticmethod
     def _payment_method(value, amount):

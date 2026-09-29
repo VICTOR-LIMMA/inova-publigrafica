@@ -663,8 +663,8 @@
         </div>
         <div class="grid2">
           <div class="field">
-            <label for="cVendedor">Vendedor</label>
-            <input type="text" id="cVendedor" placeholder="Nome do vendedor">
+            <label for="cVendedor">Atendimento</label>
+            <input type="text" id="cVendedor" readonly placeholder="Usuário logado">
           </div>
           <div class="field client-document-field">
             <label for="cDoc">CPF/CNPJ</label>
@@ -870,6 +870,8 @@
   async function ensureLogin(){
     try{
       const me=await api('/api/auth/me');
+      window.publigrafCurrentUser = me;
+      if(!currentDocId) els.vendedor.value = me.nome;
       document.body.classList.remove('auth-pending');
       document.querySelector('.brand-sub').insertAdjacentHTML('beforeend',`<br><b>${escapeHtml(me.nome)}</b> · <a href="#" id="logoutLink">Sair</a>`);
       document.getElementById('logoutLink').onclick=async e=>{e.preventDefault();await api('/api/auth/logout',{method:'POST',body:'{}'});location.reload()};
@@ -1092,7 +1094,7 @@
     itemSeq = 0;
     els.nome.value = '';
     els.telefone.value = '';
-    els.vendedor.value = '';
+    els.vendedor.value = window.publigrafCurrentUser?.nome || '';
     els.doc.value = '';
     els.descReais.value = 0;
     els.descPerc.value = 0;
@@ -1294,6 +1296,7 @@
       currentDocNumber = saved.number || saved.numero;
       els.docNum.textContent = 'Nº ' + String(currentDocNumber).padStart(6,'0');
       currentCreator = saved.criadoPor || null;
+      els.vendedor.value = saved.cliente?.vendedor || '';
       document.getElementById('documentView').dataset.editing = 'true';
       document.getElementById('btnDuplicar').disabled = saved.tipo !== 'Orçamento';
       showToast((doc.tipo === 'Pedido' ? 'Pedido' : 'Orçamento') + ' Nº ' + currentDocNumber + ' salvo');
@@ -1522,10 +1525,10 @@
   }
 
   async function showOrders(){
-    const [clientResponse,productResponse]=await Promise.all([api('/api/clientes?por_pagina=100'),api('/api/produtos?por_pagina=100')]);
+    const [clientResponse,productResponse,me]=await Promise.all([api('/api/clientes?por_pagina=100'),api('/api/produtos?por_pagina=100'),api('/api/auth/me')]);
     const clients=clientResponse.dados.filter(c=>c.ativo), products=productResponse.dados.filter(p=>p.ativo);
     catalogView.innerHTML=`<div class="catalog-card"><div class="catalog-head"><h2>Novo pedido vendido</h2><button class="mini-btn" id="quickClient">Cadastro rápido de cliente</button></div>
-      <form class="catalog-form" id="orderForm"><input type="hidden" name="loja_id" value="loja-g1"><div class="field"><label>Cliente</label><select name="cliente_id"><option value="">Consumidor final</option>${clients.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}</select></div>${catalogField('vendedor_id','Vendedor')}${catalogField('prazo_entrega','Prazo de entrega')}
+      <form class="catalog-form" id="orderForm"><input type="hidden" name="loja_id" value="loja-g1"><div class="field"><label>Cliente</label><select name="cliente_id"><option value="">Consumidor final</option>${clients.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}</select></div><div class="field"><label for="orderAttendant">Atendimento</label><input id="orderAttendant" value="${escapeHtml(me.nome)}" readonly></div>${catalogField('prazo_entrega','Prazo de entrega')}
       <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Enviar para produção','Aguardando Liberação de Produção','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div><div class="field"><label>Forma de pagamento</label><select name="forma_pagamento"><option value="">Não informada</option>${['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Transferência','Boleto','Link de pagamento','Outro'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
       <div class="field full"><label>Itens</label><div id="orderItems"></div><button class="mini-btn" type="button" id="addOrderItem">Adicionar item</button></div>
       ${catalogField('desconto_valor','Desconto (R$)','number',false,'min="0" step="0.01" value="0"')}${catalogField('desconto_percentual','Desconto (%)','number',false,'min="0" max="100" step="0.01" value="0"')}${catalogField('valor_pago','Valor pago','number',false,'min="0" step="0.01" value="0"')}${catalogField('observacoes','Observações','textarea',true)}
@@ -1629,9 +1632,9 @@
 <script src="assets/js/users.js"></script>
 <script src="assets/js/admin-delete.js"></script>
 <script src="assets/js/order-control-info.js"></script>
-<script src="assets/js/vendor-document-lock.js"></script>
+<script src="assets/js/vendor-document-lock.js?v=20260929-1"></script>
 <script src="assets/js/payment-entries.js"></script>
-<script src="assets/js/quick-sales.js?v=20260929-3"></script>
+<script src="assets/js/quick-sales.js?v=20260929-4"></script>
 <script src="assets/js/quick-sales-dashboard.js"></script>
 <script src="assets/js/product-autocomplete.js?v=20260928-2"></script>
 <script src="assets/js/document-pages.js"></script>

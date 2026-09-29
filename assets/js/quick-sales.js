@@ -37,31 +37,6 @@
     const panel=actionPanel(host,`<div class="catalog-head"><div><h2>Receber valor restante</h2><p>Saldo atual: <strong>${money(sale.saldo)}</strong></p></div></div><form class="catalog-form" id="quickReceiveForm"><div class="field"><label for="quickReceiveValue">Valor recebido</label><input id="quickReceiveValue" name="valor" type="number" min="0.01" max="${sale.saldo}" step="0.01" value="${sale.saldo}" required></div><div class="field"><label for="quickReceiveMethod">Forma de pagamento</label><select id="quickReceiveMethod" name="forma_pagamento" required>${methodsOptions()}</select></div><div class="field full"><button class="btn btn-primary" type="submit">Registrar pagamento</button></div></form>`);
     panel.querySelector('form').onsubmit=async event=>{event.preventDefault();try{await request(`/api/vendas-rapidas/${encodeURIComponent(saleId)}/pagamentos`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))});toast('Pagamento registrado.');panel.remove();await renderList(host)}catch(error){toast(error.message)}};
   }
-  function chooseSeller(attendants, selectedId){
-    let dialog=document.getElementById('quickSellerDialog');
-    if(!dialog){
-      dialog=document.createElement('dialog');
-      dialog.id='quickSellerDialog';
-      dialog.className='quick-client-dialog';
-      dialog.innerHTML='<h2>Quem fez o atendimento?</h2><p>Selecione um usuário cadastrado e ativo.</p><form><div class="quick-client-options" data-seller-options></div><div class="quick-client-actions"><button type="button" class="btn" data-cancel>Cancelar</button><button type="submit" class="btn btn-primary">Selecionar atendimento</button></div></form>';
-      document.body.append(dialog);
-    }
-    const form=dialog.querySelector('form');
-    form.querySelector('[data-seller-options]').innerHTML=attendants.map(person=>`<label><input type="radio" name="seller_choice" value="${escape(person.id)}" ${person.id===selectedId?'checked':''} required> ${escape(person.nome)}</label>`).join('');
-    return new Promise(resolve=>{
-      let settled=false;
-      const finish=value=>{if(settled)return;settled=true;dialog.close();resolve(value)};
-      form.onsubmit=event=>{
-        event.preventDefault();
-        finish(attendants.find(person=>person.id===form.elements.namedItem('seller_choice')?.value)||null);
-      };
-      form.querySelector('[data-cancel]').onclick=()=>finish(null);
-      dialog.oncancel=event=>{event.preventDefault();finish(null)};
-      dialog.onclose=()=>{if(!settled){settled=true;resolve(null)}};
-      dialog.showModal();
-    });
-  }
-
   function chooseClient(previous){
     let dialog=document.getElementById('quickClientDialog');
     if(!dialog){
@@ -158,16 +133,14 @@
   window.showQuickSales=async function(){
     const documentView=document.getElementById('documentView'),catalogView=document.getElementById('catalogView');
     documentView.hidden=true;catalogView.hidden=false;document.querySelector('.topbar').hidden=true;
-    let attendants=[];
-    try{[currentUser,attendants]=await Promise.all([request('/api/auth/me'),request('/api/atendentes')])}
+    try{currentUser=await request('/api/auth/me')}
     catch(error){catalogView.innerHTML=`<section class="catalog-card">${escape(error.message)}</section>`;return}
-    const allowedAttendants=currentUser.perfil==='vendedor' ? attendants.filter(person=>person.id===currentUser.id) : attendants;
     catalogView.innerHTML=`<section class="catalog-card">
       <div class="catalog-head"><div><h2>Nova venda rápida</h2><p>Registre uma venda já paga, sem criar pedido ou documento para o cliente.</p></div></div>
       <form class="catalog-form" id="quickSaleForm">
         <div class="field full"><label for="quickDescription">Produto ou descrição</label><input class="form-control" id="quickDescription" name="descricao" required placeholder="Ex.: 10 cópias coloridas"></div>
         <input type="hidden" name="loja" value="Loja G1">
-        <div class="field"><label for="quickSellerTrigger">Atendimento</label><button class="quick-sale-selector" type="button" id="quickSellerTrigger" aria-haspopup="dialog">Selecionar atendimento</button></div>
+        <div class="field"><label for="quickSeller">Atendimento</label><input class="form-control" id="quickSeller" readonly></div>
         <div class="field"><label for="quickClientTrigger">Cliente</label><button class="quick-sale-selector" type="button" id="quickClientTrigger" aria-haspopup="dialog">Cliente Balcão</button></div>
         <div class="field"><label for="quickPaid">Valor pago</label><input class="form-control" id="quickPaid" name="valor_pago" type="number" min="0.01" step="0.01" required></div>
         <div class="field"><label for="quickMethod">Forma de pagamento</label><select class="form-control" id="quickMethod" name="forma_pagamento" required>${methodsOptions()}</select></div>
@@ -176,6 +149,7 @@
       </form>
     </section><section class="catalog-card"><div class="catalog-head"><div><h2>Vendas rápidas registradas</h2><p>Esses lançamentos também aparecem separados no dashboard.</p></div></div><div id="quickSalesList"></div></section>`;
     const form=document.getElementById('quickSaleForm'),list=document.getElementById('quickSalesList');
+    document.getElementById('quickSeller').value=currentUser.nome;
     const firstDescription=document.getElementById('quickDescription');
     const descriptionField=firstDescription.closest('.field');
     const addItemButton=document.createElement('button');
@@ -191,21 +165,12 @@
       input.focus();
     }
     addItemButton.onclick=addExtraItem;
-    const sellerTrigger=document.getElementById('quickSellerTrigger');
     const clientTrigger=document.getElementById('quickClientTrigger');
-    let selectedSeller=currentUser.perfil==='vendedor' ? allowedAttendants[0]||null : null;
     let selectedClient={id:null,nome:'Cliente Balcão'};
     const showSelections=()=>{
-      sellerTrigger.textContent=selectedSeller?.nome||'Selecionar atendimento';
       clientTrigger.textContent=selectedClient.nome;
     };
     showSelections();
-    sellerTrigger.disabled=!allowedAttendants.length;
-    if(!allowedAttendants.length)form.querySelector('button[type="submit"]').disabled=true;
-    sellerTrigger.onclick=async()=>{
-      const choice=await chooseSeller(allowedAttendants,selectedSeller?.id);
-      if(choice){selectedSeller=choice;showSelections()}
-    };
     clientTrigger.onclick=async()=>{
       const choice=await chooseClient(selectedClient);
       if(choice){selectedClient=choice;showSelections()}
@@ -215,8 +180,6 @@
       const button=form.querySelector('button[type="submit"]');button.disabled=true;
       try{
         const data=Object.fromEntries(new FormData(form));
-        if(!selectedSeller)throw Error('Selecione quem fez o atendimento.');
-        data.vendedor_id=selectedSeller.id;
         const descriptions=[...form.querySelectorAll('#quickDescription,[data-quick-sale-extra]')].map(input=>input.value.trim()).filter(Boolean);
         if(!descriptions.length)throw Error('Informe ao menos um item.');
         data.cliente_id=selectedClient.id;
@@ -227,11 +190,10 @@
         toast('Venda rápida registrada.');form.reset();
         form.querySelectorAll('.quick-sale-extra-item').forEach(field=>field.remove());
         form.elements.namedItem('data_venda').value=today();
-        selectedSeller=currentUser.perfil==='vendedor' ? allowedAttendants[0]||null : null;
         selectedClient={id:null,nome:'Cliente Balcão'};
         showSelections();
         await renderList(list);
-      }catch(error){toast(error.message)}finally{button.disabled=!allowedAttendants.length}
+      }catch(error){toast(error.message)}finally{button.disabled=false}
     };
     list.onclick=event=>{const receive=event.target.closest('[data-receive-quick]'),cancel=event.target.closest('[data-cancel-quick]');if(receive)showReceive(receive.dataset.receiveQuick,list);if(cancel)showCancel(cancel.dataset.cancelQuick,list)};
     await renderList(list);

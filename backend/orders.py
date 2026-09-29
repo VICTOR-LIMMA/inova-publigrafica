@@ -43,6 +43,8 @@ class OrderService:
     if not old: raise ValidationError('Pedido não encontrado.')
     if old['status']=='Entregue': raise ValidationError('Pedido entregue não pode ser alterado.')
     values['numero']=old['numero']; values['criado_em']=None
+   values['vendedor_id']=usuario_id if new else old['vendedor_id']
+   values['criado_por']=usuario_id if new else old['criado_por']
    values['atualizado_em']=now
    cols=['numero','cliente_id','loja_id','vendedor_id','origem_orcamento_id','data_pedido','prazo_entrega','status','subtotal','desconto_valor','desconto_percentual','total','valor_pago','saldo','forma_pagamento','quantidade_parcelas','data_vencimento','observacoes','criado_por','atualizado_em','cancelado_em','motivo_cancelamento']
    if new: c.execute('INSERT INTO pedidos (id,criado_em,'+','.join(cols)+') VALUES ('+','.join('?' for _ in range(len(cols)+2))+')',(id,now,*[values[x] for x in cols]))

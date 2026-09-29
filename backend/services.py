@@ -52,8 +52,6 @@ class RecordService:
 
         timestamp = datetime.now(timezone.utc).isoformat()
         data["atualizadoEm"] = timestamp
-        client = self._client_name(category, data)
-
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
@@ -76,6 +74,20 @@ class RecordService:
                 if actor and actor.get("perfil") == "vendedor":
                     self._validate_vendor_document_update(previous_document, data)
             if category == "documento":
+                if existing is None and actor:
+                    client_data = data.get("cliente")
+                    data["cliente"] = {**(client_data if isinstance(client_data, dict) else {}),
+                                       "vendedor": actor["nome"]}
+                elif existing is not None:
+                    previous_client = (previous_document or {}).get("cliente")
+                    client_data = data.get("cliente")
+                    if isinstance(client_data, dict):
+                        if isinstance(previous_client, dict) and "vendedor" in previous_client:
+                            client_data["vendedor"] = previous_client["vendedor"]
+                        else:
+                            client_data.pop("vendedor", None)
+                    elif isinstance(previous_client, dict):
+                        data["cliente"] = dict(previous_client)
                 self._validate_document_delivery_date(data, existing is None)
                 self._apply_square_meter_pricing(connection, data, previous_document)
                 self._apply_partial_delivery_status(data)
@@ -120,7 +132,7 @@ class RecordService:
                     atualizado_em = excluded.atualizado_em,
                     dados_json = excluded.dados_json
                 """,
-                (record_id, category, str(number), client, str(data.get("status", "")), timestamp, payload),
+                (record_id, category, str(number), self._client_name(category, data), str(data.get("status", "")), timestamp, payload),
             )
         return data
 
@@ -164,6 +176,9 @@ class RecordService:
                 "orcamentoOrigemData": original.get("data") or "",
                 "criadoPor": creator or {key: actor.get(key) for key in ("id", "nome", "login")},
             })
+            order_client = order.get("cliente")
+            order["cliente"] = {**(order_client if isinstance(order_client, dict) else {}),
+                                "vendedor": actor["nome"]}
             self._apply_square_meter_pricing(connection, order, original)
             self._apply_partial_delivery_status(order)
             self._apply_payment_state(order)

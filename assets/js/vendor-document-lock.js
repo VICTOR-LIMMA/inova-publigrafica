@@ -1,7 +1,7 @@
 /* Limita a edição de pedidos já lançados para usuários vendedores. */
 (function(){
   let vendor=false;
-  const selectors=['#fTipo','#fData','#fLoja','#cNome','#cTelefone','#cVendedor','#cDoc','#descReais','#descPerc','#fValidade','#fFormaPagamento','#itemsBody input','#addItemBtn','.row-del'];
+  const selectors=['#fTipo','#fData','#fLoja','#cNome','#cTelefone','#cDoc','#descReais','#descPerc','#fValidade','#fFormaPagamento','#itemsBody input','#addItemBtn','.row-del'];
   function setLocked(){
     const view=document.getElementById('documentView');if(!view||!vendor)return;
     const locked=view.dataset.editing==='true';view.classList.toggle('vendor-locked',locked);

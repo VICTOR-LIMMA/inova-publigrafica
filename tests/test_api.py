@@ -596,14 +596,19 @@ class ApiTestCase(unittest.TestCase):
         alice = self.auth.create_user('Atendimento Alice', 'atendimento.alice', 'senha-segura', 'vendedor')
         bruno = self.auth.create_user('Atendimento Bruno', 'atendimento.bruno', 'senha-segura', 'vendedor')
         admin_token = self.token
+        alice_token, _ = self.auth.login('atendimento.alice', 'senha-segura')
+        bruno_token, _ = self.auth.login('atendimento.bruno', 'senha-segura')
+        self.token = alice_token
         self.request('/api/pedidos', 'POST', {
             'data_pedido': today, 'vendedor_id': alice, 'valor_pago': 10,
             'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 30}],
         })
+        self.token = bruno_token
         self.request('/api/pedidos', 'POST', {
             'data_pedido': today, 'vendedor_id': bruno, 'valor_pago': 20,
             'itens': [{'descricao': 'Adesivo', 'quantidade': 1, 'valor_unitario': 40}],
         })
+        self.token = admin_token
         self.request('/api/pedidos', 'POST', {
             'data_pedido': today, 'valor_pago': 5,
             'itens': [{'descricao': 'Xerox', 'quantidade': 1, 'valor_unitario': 10}],
@@ -615,11 +620,14 @@ class ApiTestCase(unittest.TestCase):
             'cliente': {'nome': 'Cliente', 'vendedor': 'Atendimento Alice'},
             'pagamentos': [{'valor': 15, 'forma': 'PIX'}],
         })
+        self.token = alice_token
         self.request('/api/documentos', 'POST', legacy)
+        self.token = bruno_token
         self.request('/api/vendas-rapidas', 'POST', {
             'descricao': 'Cópias', 'loja': 'Loja G1', 'vendedor_id': bruno,
             'valor_vendido': 20, 'valor_pago': 5, 'forma_pagamento': 'PIX', 'data_venda': today,
         })
+        self.token = alice_token
         _, cancelled = self.request('/api/vendas-rapidas', 'POST', {
             'descricao': 'Teste cancelado', 'loja': 'Loja G1', 'vendedor_id': alice,
             'valor_vendido': 9, 'valor_pago': 9, 'forma_pagamento': 'PIX', 'data_venda': today,
@@ -631,8 +639,9 @@ class ApiTestCase(unittest.TestCase):
             'descricao': 'Ontem', 'loja': 'Loja G1', 'vendedor_id': alice,
             'valor_vendido': 7, 'valor_pago': 7, 'forma_pagamento': 'PIX', 'data_venda': previous,
         })
+        self.token = admin_token
         period = f'inicio={today}&fim={today}'
-        for token in (admin_token, self.auth.login('atendimento.alice', 'senha-segura')[0]):
+        for token in (admin_token, alice_token):
             self.token = token
             _, dashboard = self.request(f'/api/dashboard?{period}')
             values = {item['vendedor']: item['total'] for item in dashboard['vendas_por_vendedor']}
@@ -981,25 +990,25 @@ class ApiTestCase(unittest.TestCase):
         payload = {'descricao': 'Adesivos', 'valor_vendido': 30, 'valor_pago': 30,
                    'vendedor_id': attendant['id'], 'cliente_nome': 'Maria da Silva',
                    'loja': 'Loja G1', 'forma_pagamento': 'PIX'}
+        admin_token = self.token
+        self.token, _ = self.auth.login('ana', 'senha-segura')
         _, sale = self.request('/api/vendas-rapidas', 'POST', payload)
         self.assertEqual((sale['vendedor_id'], sale['vendedor'], sale['cliente_nome']),
                          (attendant['id'], 'Atendimento Ana', 'Maria da Silva'))
-        with self.assertRaises(HTTPError) as error:
-            self.request('/api/vendas-rapidas', 'POST', {**payload, 'vendedor_id': 'usuario-inexistente'})
-        self.assertEqual(error.exception.code, 400)
-        self.token, _ = self.auth.login('ana', 'senha-segura')
+        _, protected = self.request('/api/vendas-rapidas', 'POST',
+                                    {**payload, 'vendedor_id': 'usuario-inexistente', 'vendedor': 'Falso'})
+        self.assertEqual((protected['vendedor_id'], protected['vendedor']),
+                         (attendant['id'], 'Atendimento Ana'))
         _, own_sales = self.request('/api/vendas-rapidas')
-        self.assertEqual(own_sales[0]['id'], sale['id'])
-        with self.assertRaises(HTTPError) as error:
-            self.request('/api/vendas-rapidas', 'POST', {
-                **payload, 'vendedor_id': next(user['id'] for user in self.auth.list_users()
-                                             if user['perfil'] == 'administrador'),
-            })
-        self.assertEqual(error.exception.code, 400)
+        self.assertIn(sale['id'], [item['id'] for item in own_sales])
         _, own_sale = self.request('/api/vendas-rapidas', 'POST', {
             **payload, 'vendedor_id': attendant['id'], 'cliente_nome': 'Cliente Balcão',
         })
         self.assertEqual(own_sale['cliente_nome'], 'Cliente Balcão')
+        self.token = admin_token
+        _, admin_sale = self.request('/api/vendas-rapidas', 'POST', payload)
+        self.assertNotEqual(admin_sale['vendedor_id'], attendant['id'])
+        self.assertEqual(admin_sale['vendedor'], 'Administrador')
 
     def test_venda_rapida_seleciona_cliente_cadastrado_e_guarda_nome_historico(self):
         _, client = self.request('/api/clientes', 'POST', {
@@ -1144,6 +1153,51 @@ class ApiTestCase(unittest.TestCase):
     def test_documento_registra_usuario_criador_no_servidor(self):
         _, document = self.request('/api/documentos', 'POST', self.document('documento-com-criador'))
         self.assertEqual(document['criadoPor']['login'], 'admin')
+
+    def test_atendimento_usa_usuario_logado_e_preserva_autoria_em_edicoes(self):
+        admin_token = self.token
+        attendant_id = self.auth.create_user('Jefferson', 'jefferson', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('jefferson', 'senha-segura')
+        budget = self.document('orcamento-jefferson')
+        budget['tipo'] = 'Orçamento'
+        budget['cliente'] = {'nome': 'Maria', 'vendedor': 'Outro usuário'}
+        _, saved_budget = self.request('/api/documentos', 'POST', budget)
+        self.assertEqual(saved_budget['cliente']['vendedor'], 'Jefferson')
+
+        order_document = self.document('pedido-jefferson')
+        order_document.update({'tipo': 'Pedido', 'status': 'Enviar para produção',
+                               'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+                               'cliente': {'nome': 'João', 'vendedor': 'Outro usuário'}})
+        _, saved_document = self.request('/api/documentos', 'POST', order_document)
+        self.assertEqual(saved_document['cliente']['vendedor'], 'Jefferson')
+
+        order_payload = {'vendedor_id': 'usuario-inexistente', 'criado_por': 'usuario-inexistente',
+                         'itens': [{'descricao': 'Impressão', 'quantidade': 1, 'valor_unitario': 20}]}
+        _, saved_order = self.request('/api/pedidos', 'POST', order_payload)
+        self.assertEqual((saved_order['vendedor_id'], saved_order['criado_por']),
+                         (attendant_id, attendant_id))
+        _, sale = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Xerox', 'valor_vendido': 5, 'valor_pago': 5,
+            'vendedor_id': 'usuario-inexistente', 'vendedor': 'Outro usuário',
+            'loja': 'Loja G1', 'forma_pagamento': 'PIX',
+        })
+        self.assertEqual((sale['vendedor_id'], sale['vendedor']), (attendant_id, 'Jefferson'))
+
+        self.token = admin_token
+        edited_budget = dict(saved_budget)
+        edited_budget['cliente'] = {**saved_budget['cliente'], 'vendedor': 'Administrador'}
+        _, edited_budget = self.request('/api/documentos', 'POST', edited_budget)
+        self.assertEqual(edited_budget['cliente']['vendedor'], 'Jefferson')
+        _, edited_order = self.request(f"/api/pedidos/{saved_order['id']}", 'PUT', order_payload)
+        self.assertEqual((edited_order['vendedor_id'], edited_order['criado_por']),
+                         (attendant_id, attendant_id))
+        _, copied = self.request(f"/api/pedidos/{saved_order['id']}/duplicar", 'POST', {})
+        self.assertEqual(copied['vendedor_id'], self.auth.current(admin_token)['id'])
+        converted = dict(edited_budget, tipo='Pedido', status='Enviar para produção',
+                         prazoEntrega=(date.today() + timedelta(days=1)).isoformat())
+        _, converted = self.request('/api/documentos/orcamento-jefferson/converter-pedido',
+                                    'POST', converted)
+        self.assertEqual(converted['cliente']['vendedor'], 'Administrador')
 
 
     def test_vendedor_edita_apenas_status_e_valor_pago_do_pedido(self):
