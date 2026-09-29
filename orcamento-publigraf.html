@@ -1440,8 +1440,8 @@
       ? storedSubtotal : items.reduce((sum, item)=>sum + lineTotal(item), 0);
     const discount = Math.max(0, subtotal - (Number(doc.total) || 0));
     return [
+      ...(name ? [`*Cliente:* ${name}`, ''] : []),
       '📄 Segue abaixo orçamento solicitado:',
-      ...(name ? ['', `*Cliente:* ${name}`] : []),
       '',
       '*Itens do Orçamento:*',
       ...(itemLines.length ? itemLines : ['Nenhum item informado.']),
