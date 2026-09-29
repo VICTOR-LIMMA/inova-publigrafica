@@ -44,13 +44,43 @@
           ['Pago', root.pago_total],
           ['Valores a Receber', root.valores_a_receber, 'todas as datas'],
         ].filter(([, value]) => value !== undefined).map(([label, value, detail]) => card(label, money(value), detail));
-        const sales = root.vendas_por_dia || [], dailyGoal = 1000;
+        const sales = root.vendas_por_dia || [], dailyGoal = Number(root.meta_diaria) || 1000;
+        window.publigrafDailyGoal = dailyGoal;
+        if (window.Chart?.defaults?.scales?.linear) window.Chart.defaults.scales.linear.suggestedMax = dailyGoal;
         const dailySales = Number((sales.find(item => item.data === localISO(new Date())) || {}).total) || 0;
         const max = Math.max(dailyGoal, ...sales.map(item => Number(item.total) || 0));
         content.className = '';
         content.innerHTML = `<div class="dashboard-metrics"><div class="dash-grid dashboard-status-grid">${statusCards.join('')}</div>${financialCards.length ? `<div class="dash-grid dashboard-finance-grid">${financialCards.join('')}</div>` : ''}</div>
-        <div class="dash-chart"><div class="dash-chart-head"><h2>Valor pago por data do pedido</h2><span class="daily-goal-value">${money(dailySales)} de ${money(dailyGoal)}</span></div><div class="daily-goal"><div><strong>Meta diária</strong><span>Progresso dos valores pagos nos lançamentos de hoje</span></div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de valores pagos" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${sales.length ? `<div class="dash-bars">${sales.map(item => `<div class="dash-bar" style="height:${Math.max(4,(Number(item.total)||0)/max*100)}%" title="${escape(item.data)}: ${money(item.total)}"><span>${escape(String(item.data).slice(8))}</span></div>`).join('')}</div>` : '<div class="dash-empty">Ainda não há lançamentos no período selecionado.</div>'}</div>
+        <div class="dash-chart"><div class="dash-chart-head"><h2>Valor pago por data do pedido</h2><span class="daily-goal-value">${money(dailySales)} de ${money(dailyGoal)}</span></div><div class="daily-goal"><div class="daily-goal-info"><strong>Meta diária</strong><span>Progresso dos valores pagos nos lançamentos de hoje</span>${root.pode_editar_meta_diaria ? '<button type="button" class="mini-btn daily-goal-edit">Alterar meta</button>' : ''}</div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de valores pagos" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${sales.length ? `<div class="dash-bars">${sales.map(item => `<div class="dash-bar" style="height:${Math.max(4,(Number(item.total)||0)/max*100)}%" title="${escape(item.data)}: ${money(item.total)}"><span>${escape(String(item.data).slice(8))}</span></div>`).join('')}</div>` : '<div class="dash-empty">Ainda não há lançamentos no período selecionado.</div>'}</div>
         <div class="catalog-view"><div class="catalog-card"><h2>Pedidos por status</h2><div class="catalog-list">${(root.por_status || []).map(item => `<div class="catalog-item"><strong>${escape(item.status)}</strong><span>${item.total}</span></div>`).join('') || '<div class="dash-empty">Sem pedidos no período.</div>'}</div></div><div class="catalog-card"><h2>Produtos mais vendidos</h2><div class="catalog-list">${(root.produtos_mais_vendidos || []).map(item => `<div class="catalog-item"><strong>${escape(item.descricao)}</strong><span>${item.quantidade}</span></div>`).join('') || '<div class="dash-empty">Sem produtos vendidos no período.</div>'}</div></div></div>`;
+        const editButton = content.querySelector('.daily-goal-edit');
+        if (editButton) editButton.onclick = () => {
+          const form = document.createElement('form');
+          form.className = 'daily-goal-form';
+          form.innerHTML = `<label for="dailyGoalAmount">Nova meta (R$)</label><input id="dailyGoalAmount" type="number" min="0.01" max="1000000000" step="0.01" required value="${dailyGoal.toFixed(2)}"><span class="daily-goal-actions"><button type="submit" class="mini-btn">Salvar</button><button type="button" class="mini-btn daily-goal-cancel">Cancelar</button></span><small class="daily-goal-error" role="alert" hidden></small>`;
+          editButton.replaceWith(form);
+          form.querySelector('.daily-goal-cancel').onclick = () => form.replaceWith(editButton);
+          form.onsubmit = async event => {
+            event.preventDefault();
+            const saveButton = form.querySelector('button[type="submit"]');
+            saveButton.disabled = true;
+            try {
+              const response = await fetch('/api/dashboard/meta-diaria', {
+                method: 'PUT', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({valor: Number(form.querySelector('input').value)}),
+              });
+              const data = await response.json();
+              if (!response.ok) throw new Error(data.error?.message || 'Não foi possível salvar a meta diária.');
+              await load();
+            } catch (error) {
+              const feedback = form.querySelector('.daily-goal-error');
+              feedback.textContent = error.message;
+              feedback.hidden = false;
+              saveButton.disabled = false;
+            }
+          };
+          form.querySelector('input').focus();
+        };
       } catch (_) {
         content.className = 'dash-empty';
         content.textContent = 'Não foi possível carregar o dashboard. Verifique o login e o servidor.';

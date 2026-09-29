@@ -122,6 +122,10 @@ class ApiRoutes:
                 raise ApiError(403, 'autorizacao_negada', 'Credenciais de administrador inválidas.')
             return 200, self.quick_sales.cancel_sale(parts[2], credentials.get('motivo'), administrator_id)
         if parts[1]=='relatorios' and method=='GET': return 200,self._report(query)
+        if parts == ['api', 'dashboard', 'meta-diaria']:
+            if method != 'PUT': raise ApiError(405,'metodo_nao_permitido','Método não permitido para esta rota.')
+            if user['perfil'] != 'administrador': raise ApiError(403,'sem_permissao','Acesso não autorizado.')
+            return 200,self.dashboard.set_daily_goal(payload)
         if parts[1]=='dashboard' and method=='GET' and len(parts)==3 and parts[2]=='detalhes':return 200,self.dashboard_details.list(query,user)
         if parts[1]=='dashboard' and method=='GET' and len(parts)==2:return 200,self.dashboard.data(query,user)
         if parts[1]=='agenda-entregas' and method=='GET' and len(parts)==2:return 200,self.delivery_schedule.month(query)

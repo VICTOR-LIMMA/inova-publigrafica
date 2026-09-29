@@ -638,6 +638,33 @@ class ApiTestCase(unittest.TestCase):
             self.request('/api/documentos/pedido-geral-segundo', 'DELETE')
         self.assertEqual(error.exception.code, 403)
 
+    def test_meta_diaria_compartilhada_so_pode_ser_alterada_por_administrador(self):
+        administrator_token = self.token
+        self.auth.create_user('Atendimento', 'atendimento.meta', 'senha-segura', 'vendedor')
+        seller_token, _ = self.auth.login('atendimento.meta', 'senha-segura')
+
+        _, initial = self.request('/api/dashboard')
+        self.assertEqual(initial['meta_diaria'], 1000)
+        self.assertTrue(initial['pode_editar_meta_diaria'])
+        self.assertEqual(self.request('/api/dashboard/meta-diaria', 'PUT', {'valor': 1250.75}),
+                         (200, {'meta_diaria': 1250.75}))
+
+        self.token = seller_token
+        _, dashboard = self.request('/api/dashboard')
+        self.assertEqual(dashboard['meta_diaria'], 1250.75)
+        self.assertFalse(dashboard['pode_editar_meta_diaria'])
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/dashboard/meta-diaria', 'PUT', {'valor': 500})
+        self.assertEqual(error.exception.code, 403)
+
+        self.token = administrator_token
+        for invalid in (0, -1, 19.999, '1500', True, None, 1_000_000_001):
+            with self.subTest(valor=invalid), self.assertRaises(HTTPError) as error:
+                self.request('/api/dashboard/meta-diaria', 'PUT', {'valor': invalid})
+            self.assertEqual(error.exception.code, 400)
+        initialize(self.server.application.settings.database_path)
+        self.assertEqual(self.request('/api/dashboard')[1]['meta_diaria'], 1250.75)
+
     def test_dashboard_concilia_orcamento_pedido_e_venda_rapida(self):
         today = date.today().isoformat()
         budget = self.document('orcamento-pendente')

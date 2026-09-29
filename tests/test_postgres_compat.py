@@ -4,10 +4,30 @@ import tempfile
 from pathlib import Path
 
 from backend.database import _postgres_sql, initialize, MIGRATIONS
-from backend.migrations import sequence_seed_v013, quick_sales_client_link_v014, product_minimum_v015
+from backend.migrations import sequence_seed_v013, quick_sales_client_link_v014, product_minimum_v015, dashboard_goal_v016
 
 
 class PostgresCompatibilityTest(unittest.TestCase):
+    def test_meta_diaria_tem_migracao_reversivel_para_postgres(self):
+        self.assertIn(dashboard_goal_v016, MIGRATIONS)
+        self.assertTrue(dashboard_goal_v016.RUN_ON_POSTGRES)
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / 'teste.db'
+            initialize(database_path)
+            with sqlite3.connect(database_path) as connection:
+                self.assertEqual(connection.execute(
+                    "SELECT valor FROM dashboard_configuracao WHERE chave='meta_diaria'"
+                ).fetchone()[0], 1000)
+                connection.execute("UPDATE dashboard_configuracao SET valor=1500 WHERE chave='meta_diaria'")
+                with self.assertRaises(ValueError):
+                    dashboard_goal_v016.downgrade(connection)
+                connection.execute("UPDATE dashboard_configuracao SET valor=1000 WHERE chave='meta_diaria'")
+                dashboard_goal_v016.downgrade(connection)
+                dashboard_goal_v016.upgrade(connection)
+                self.assertEqual(connection.execute(
+                    "SELECT valor FROM dashboard_configuracao WHERE chave='meta_diaria'"
+                ).fetchone()[0], 1000)
+
     def test_preco_minimo_preserva_produtos_existentes(self):
         self.assertIn(product_minimum_v015, MIGRATIONS)
         self.assertTrue(product_minimum_v015.RUN_ON_POSTGRES)

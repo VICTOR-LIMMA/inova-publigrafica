@@ -3,15 +3,30 @@
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 
 from .database import database_connection
+from .errors import ValidationError
 
 
 class DashboardService:
     def __init__(self, path):
         self.path = path
+
+    def set_daily_goal(self, payload):
+        value = payload.get("valor") if isinstance(payload, dict) else None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValidationError("Informe um valor numérico para a meta diária.")
+        if not math.isfinite(value) or value < 0.01 or value > 1_000_000_000 or round(value, 2) != value:
+            raise ValidationError("A meta diária deve ser positiva e ter no máximo duas casas decimais.")
+        with database_connection(self.path) as connection:
+            connection.execute(
+                "UPDATE dashboard_configuracao SET valor = ? WHERE chave = 'meta_diaria'",
+                (value,),
+            )
+        return {"meta_diaria": value}
 
     def data(self, query, user):
         # A rota exige login; todos os perfis veem os mesmos lançamentos.
@@ -60,6 +75,9 @@ class DashboardService:
         quick_sql_where = " WHERE " + " AND ".join(quick_where)
 
         with database_connection(self.path) as connection:
+            daily_goal = connection.execute(
+                "SELECT valor FROM dashboard_configuracao WHERE chave = 'meta_diaria'"
+            ).fetchone()
             rows = connection.execute(
                 "SELECT * FROM pedidos" + sql_where + " ORDER BY criado_em DESC", args
             ).fetchall()
@@ -96,6 +114,8 @@ class DashboardService:
             ).fetchall()
 
         result = self._empty_result()
+        result["meta_diaria"] = self._number(daily_goal["valor"]) if daily_goal else 1000
+        result["pode_editar_meta_diaria"] = user["perfil"] == "administrador"
         result["valores_a_receber"] = (
             self._number(pending_orders["total"]) + self._number(pending_quick_sales["total"])
         )
