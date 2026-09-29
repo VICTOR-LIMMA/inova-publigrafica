@@ -139,6 +139,8 @@ class ApiRoutes:
             return 200, {"ok": True}
         if parts[1] == "documentos" and method == "POST" and len(parts) == 4 and parts[3] == "converter-pedido":
             return 200, self.records.convert_budget_to_order(parts[2], payload, user)
+        if parts[1] == "documentos" and method == "POST" and len(parts) == 4 and parts[3] == "status":
+            return 200, self.records.update_document_status(parts[2], payload)
 
         category = self.COLLECTIONS.get(parts[1])
         if category is None:

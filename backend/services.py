@@ -19,6 +19,10 @@ REJECTION_REASONS = {
     "Prazo", "Valor", "Especificação do pedido", "Demora da resposta INOVA",
     "Sem retorno do cliente",
 }
+ORDER_STATUSES = {
+    "Arte-Final", "Enviar para produção", "Aguardando Liberação de Produção",
+    "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
+}
 
 
 class RecordService:
@@ -141,6 +145,44 @@ class RecordService:
                 (record_id, category, str(number), self._client_name(category, data), str(data.get("status", "")), timestamp, payload),
             )
         return data
+
+    def update_document_status(self, record_id: str, change: Any) -> dict[str, Any]:
+        """Atualiza somente o status de um pedido salvo no formulário de documentos."""
+        if (not isinstance(change, dict) or set(change) != {"status"}
+                or not isinstance(change["status"], str) or change["status"] not in ORDER_STATUSES):
+            raise ValidationError("Status de pedido inválido.")
+        if not record_id or len(record_id) > 200:
+            raise ValidationError("Identificador inválido.")
+        with database_connection(self.database_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT dados_json FROM registros WHERE id = ? AND categoria = 'documento'", (record_id,)
+            ).fetchone()
+            if row is None:
+                raise ValidationError("Pedido não encontrado.")
+            try:
+                document = json.loads(row["dados_json"])
+            except (TypeError, ValueError, json.JSONDecodeError) as error:
+                raise ValidationError("Não foi possível ler o pedido.") from error
+            if not isinstance(document, dict) or document.get("tipo") != "Pedido":
+                raise ValidationError("Este registro não é um pedido.")
+
+            if change["status"] == "Entregue":
+                total = self._payment_number(document.get("total", 0))
+                paid = sum(payment["valor"] for payment in self._payments(document))
+                if total - paid > 0.005:
+                    raise ValidationError("Não foi possível marcar como material retirado: há pagamento pendente.")
+            document["status"] = change["status"]
+            self._apply_partial_delivery_status(document)
+            if document["status"] != change["status"]:
+                raise ValidationError("O pedido está parcialmente entregue. Atualize a entrega dos itens antes de mudar o status.")
+            timestamp = datetime.now(timezone.utc).isoformat()
+            document["atualizadoEm"] = timestamp
+            connection.execute(
+                "UPDATE registros SET status = ?, atualizado_em = ?, dados_json = ? WHERE id = ? AND categoria = 'documento'",
+                (document["status"], timestamp, json.dumps(document, ensure_ascii=False), record_id),
+            )
+        return document
 
     def convert_budget_to_order(self, record_id: str, data: Any, actor: dict[str, Any]) -> dict[str, Any]:
         """Troca o tipo do mesmo registro, sem manter uma cópia do orçamento."""
@@ -360,10 +402,7 @@ class RecordService:
         if any(previous.get(field) != incoming.get(field) for field in protected):
             raise ValidationError("Vendedores podem alterar somente o status e o valor pago de pedidos já lançados.")
         RecordService._validate_vendor_item_delivery_status(previous.get("items"), incoming.get("items"))
-        if str(incoming.get("status", "")) not in {
-            "Arte-Final", "Enviar para produção", "Aguardando Liberação de Produção",
-            "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
-        }:
+        if str(incoming.get("status", "")) not in ORDER_STATUSES:
             raise ValidationError("Status de pedido inválido.")
         total = RecordService._payment_number(previous.get("total", 0))
         previous_payments = RecordService._payments(previous)

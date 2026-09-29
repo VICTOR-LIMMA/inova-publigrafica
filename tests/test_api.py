@@ -704,6 +704,48 @@ class ApiTestCase(unittest.TestCase):
         _, production_status = self.request(f'/api/dashboard/detalhes?tipo=status_producao&{period}')
         self.assertEqual(production_status['itens'][0]['status'], 'Produção')
 
+    def test_dashboard_atualiza_somente_status_do_pedido_sem_edicao_completa(self):
+        today = date.today().isoformat()
+        payload = self.document('pedido-status-dashboard')
+        payload.update({
+            'tipo': 'Pedido', 'status': 'Enviar para produção', 'data': today,
+            'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+            'cliente': {'nome': 'Cliente do painel'},
+            'items': [{'desc': 'Placa', 'qtd': 1, 'valor': 100}],
+            'total': 100, 'valorPago': 0, 'valorRestante': 100,
+        })
+        _, original = self.request('/api/documentos', 'POST', payload)
+        period = f'inicio={today}&fim={today}'
+        _, pending = self.request(f'/api/dashboard/detalhes?tipo=enviar_producao&{period}')
+        self.assertEqual(pending['itens'][0]['id'], original['id'])
+
+        self.auth.create_user('Atendimento', 'atendimento.painel', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('atendimento.painel', 'senha-segura')
+        for change in ({'status': 'Outro'}, {'status': ['Produção']},
+                       {'status': 'Produção', 'total': 1}):
+            with self.assertRaises(HTTPError) as error:
+                self.request(f"/api/documentos/{original['id']}/status", 'POST', change)
+            self.assertEqual(error.exception.code, 400)
+        with self.assertRaises(HTTPError) as error:
+            self.request(f"/api/documentos/{original['id']}/status", 'POST', {'status': 'Entregue'})
+        self.assertEqual(error.exception.code, 400)
+
+        _, updated = self.request(f"/api/documentos/{original['id']}/status", 'POST', {'status': 'Produção'})
+        self.assertEqual(updated['status'], 'Produção')
+        self.assertEqual({key: value for key, value in updated.items() if key not in ('status', 'atualizadoEm')},
+                         {key: value for key, value in original.items() if key not in ('status', 'atualizadoEm')})
+        _, pending = self.request(f'/api/dashboard/detalhes?tipo=enviar_producao&{period}')
+        self.assertEqual(pending['itens'], [])
+        _, production = self.request(f'/api/dashboard/detalhes?tipo=status_producao&{period}')
+        self.assertEqual(production['itens'][0]['id'], original['id'])
+
+        budget = self.document('orcamento-sem-status-de-pedido')
+        budget.update({'tipo': 'Orçamento', 'status': 'Aguardando aprovação'})
+        self.request('/api/documentos', 'POST', budget)
+        with self.assertRaises(HTTPError) as error:
+            self.request(f"/api/documentos/{budget['id']}/status", 'POST', {'status': 'Produção'})
+        self.assertEqual(error.exception.code, 400)
+
     def test_dashboard_e_pedidos_sao_gerais_para_todos_os_vendedores(self):
         today = date.today().isoformat()
         period = f'inicio={today}&fim={today}'

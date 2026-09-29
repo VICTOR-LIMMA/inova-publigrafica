@@ -65,6 +65,8 @@
       section.className = 'dash-side dashboard-metric-details';
       content.appendChild(section);
     }
+    section.dataset.metricType = type;
+    section.dataset.metricTitle = title;
     document.querySelectorAll('.dash-card-clickable.is-selected').forEach(card => card.classList.remove('is-selected'));
     document.querySelector(`.dash-card[data-dashboard-detail="${CSS.escape(type)}"]`)?.classList.add('is-selected');
     section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${type === 'orcamentos' ? 'Todos os orçamentos salvos, de qualquer data.' : type === 'receber' ? 'Todos os valores pendentes, de qualquer data.' : 'Pedidos e lançamentos que compõem este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
@@ -130,7 +132,8 @@
         ? `<small>Valor do lançamento ${money(item.total)}</small>`
         : Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>`
         : Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : '';
-      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Data: ${dateBR(item.data)}</span>${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(amount)}</strong>${secondary}</div>${action}</div>`;
+      const statusControl = window.dashboardStatusControl?.(item) || '';
+      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Data: ${dateBR(item.data)}</span>${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(amount)}</strong>${secondary}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
     }).join('');
     const amountKey = type === 'recebido' ? 'valor_pago' : type === 'receber' ? 'saldo' : type === 'vendas' ? 'total' : '';
     const summary = type === 'orcamentos'
@@ -139,6 +142,8 @@
       : items.length ? `${items.length} ${items.length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados'}.` : type === 'receber' ? 'Nenhum valor pendente em qualquer data.' : 'Nenhum lançamento encontrado para este indicador.';
     return `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${summary}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div>${items.length ? `<div class="metric-detail-list">${rows}</div>` : `<div class="empty-state">${type === 'receber' ? 'Não há valores pendentes.' : 'Não há itens para listar com o filtro atual.'}</div>`}`;
   }
+
+  window.showDashboardMetricDetails = showDetails;
 
   const observer = new MutationObserver(() => setTimeout(metricCards, 0));
   observer.observe(document.documentElement, { childList: true, subtree: true });

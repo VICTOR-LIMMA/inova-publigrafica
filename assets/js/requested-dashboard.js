@@ -103,6 +103,7 @@
         content.textContent = 'Não foi possível carregar o dashboard. Verifique o login e o servidor.';
       }
     }
+    window.refreshRequestedDashboard = () => load();
     catalogView.querySelectorAll('[data-period]').forEach(button => button.onclick = () => load(Number(button.dataset.period)));
     document.getElementById('dashApply').onclick = () => load();
     await load(1);

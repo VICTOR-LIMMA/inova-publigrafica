@@ -8,6 +8,23 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 .dashboard-metrics .dash-card { min-width: 0; }
 .dashboard-metrics .dash-card b { line-height: 1.3; }
 .dashboard-metrics .dash-card small { display: block; margin-top: 6px; color: var(--pg-muted); font-size: 12px; font-weight: 600; }
+.dashboard-status-control, .dashboard-row-actions, .metric-detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dashboard-status-control select { box-sizing: border-box; width: 168px; min-height: 36px; padding: 7px 9px; border: 1px solid var(--pg-border); border-radius: 8px; background: #fff; color: var(--pg-text); font: 500 11px Poppins, Arial, sans-serif; }
+.dashboard-status-control select:focus-visible { outline: 2px solid var(--pg-cyan); outline-offset: 1px; }
+.dashboard-status-control .mini-btn { min-height: 36px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
+.dashboard-status-control .mini-btn:disabled { opacity: .55; cursor: default; }
+.dashboard-status-feedback { flex-basis: 100%; color: #b42318; font-size: 11px; }
+.dashboard-status-feedback[hidden] { display: none; }
+.dashboard-metric-details .metric-detail-row { grid-template-columns: minmax(160px, 1.2fr) minmax(90px, .6fr) auto minmax(100px, .65fr) minmax(260px, auto); }
+#dashboardMainDocuments .dashboard-history-head, #dashboardMainDocuments .dashboard-history-row { grid-template-columns: 90px minmax(150px, 1fr) minmax(130px, auto) 110px minmax(350px, auto); }
+@media (max-width: 1100px) {
+  .dashboard-metric-details .metric-detail-row { grid-template-columns: 1fr auto auto; }
+  .dashboard-metric-details .metric-detail-date { display: none; }
+  .dashboard-metric-details .metric-detail-actions { grid-column: 1 / -1; }
+  #dashboardMainDocuments .dashboard-history-head { display: none; }
+  #dashboardMainDocuments .dashboard-history-row { grid-template-columns: 1fr auto; }
+  #dashboardMainDocuments .dashboard-row-actions { grid-column: 1 / -1; }
+}
 .dashboard-finance-grid .dash-card { border-top-color: var(--pg-yellow); }
 .daily-goal-info .daily-goal-edit { justify-self: start; margin-top: 5px; padding: 4px 9px; border-radius: 8px; font-size: 11px; }
 .daily-goal-form { display: grid; gap: 6px; width: min(240px, 100%); margin-top: 7px; }
