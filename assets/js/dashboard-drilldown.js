@@ -15,6 +15,9 @@
     'Valores a Receber': 'receber',
     'Vendas Rápidas': 'vendas_rapidas',
   };
+  const persistentTypes = new Set([
+    'enviar_producao', 'status_arte_final', 'status_parcialmente_entregue', 'status_disponivel_retirada',
+  ]);
   let dashboardQuery = '';
 
   const escapeHtml = value => {
@@ -69,13 +72,13 @@
     section.dataset.metricTitle = title;
     document.querySelectorAll('.dash-card-clickable.is-selected').forEach(card => card.classList.remove('is-selected'));
     document.querySelector(`.dash-card[data-dashboard-detail="${CSS.escape(type)}"]`)?.classList.add('is-selected');
-    section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${type === 'orcamentos' ? 'Todos os orçamentos salvos, de qualquer data.' : type === 'receber' ? 'Todos os valores pendentes, de qualquer data.' : 'Pedidos e lançamentos que compõem este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
+    section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${type === 'orcamentos' ? 'Todos os orçamentos salvos, de qualquer data.' : type === 'receber' ? 'Todos os valores pendentes, de qualquer data.' : persistentTypes.has(type) ? 'Todos os pedidos nesta etapa, de qualquer data.' : 'Pedidos e lançamentos que compõem este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
     section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
       const query = new URLSearchParams(dashboardQuery);
       query.set('tipo', type);
       const status = document.getElementById('dashStatusFilter')?.value;
-      if (type === 'receber') {
+      if (type === 'receber' || persistentTypes.has(type)) {
         query.delete('inicio');
         query.delete('fim');
         query.delete('status');
@@ -139,7 +142,7 @@
     const summary = type === 'orcamentos'
       ? `${items.length} ${items.length === 1 ? 'orçamento' : 'orçamentos'} · ${money(items.reduce((total, item) => total + Number(item.total || 0), 0))} · todas as datas`
       : amountKey && items.length ? `${items.length} ${items.length === 1 ? 'lançamento' : 'lançamentos'} · ${money(items.reduce((total, item) => total + Number(item[amountKey] || 0), 0))}${type === 'receber' ? ' · todas as datas' : ''}`
-      : items.length ? `${items.length} ${items.length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados'}.` : type === 'receber' ? 'Nenhum valor pendente em qualquer data.' : 'Nenhum lançamento encontrado para este indicador.';
+      : items.length ? `${items.length} ${items.length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados'}${persistentTypes.has(type) ? ' · todas as datas' : ''}.` : type === 'receber' ? 'Nenhum valor pendente em qualquer data.' : 'Nenhum lançamento encontrado para este indicador.';
     return `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${summary}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div>${items.length ? `<div class="metric-detail-list">${rows}</div>` : `<div class="empty-state">${type === 'receber' ? 'Não há valores pendentes.' : 'Não há itens para listar com o filtro atual.'}</div>`}`;
   }
 

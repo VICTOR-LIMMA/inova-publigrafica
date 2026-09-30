@@ -44,14 +44,18 @@
         if (!response.ok) throw new Error();
         const root = await response.json();
         const statusCounts = Object.fromEntries((root.por_status || []).map(item => [item.status, Number(item.total) || 0]));
+        const persistentCounts = root.pendencias_gerais || {};
         const budgetCount = Number(root.orcamentos_total) || 0;
         const statusCards = [
           root.valor_orcamentos_total === undefined
             ? card('Orçamentos', budgetCount, 'todas as datas')
             : card('Orçamentos', money(root.valor_orcamentos_total), `${budgetCount} ${budgetCount === 1 ? 'orçamento' : 'orçamentos'} · todas as datas`),
           card('Pedidos', Number(root.pedidos_total) || 0),
-          card('Enviar para Produção', Number(root.enviar_producao) || 0),
-          ...['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'].map(status => card(status, statusCounts[status] || 0)),
+          card('Enviar para Produção', Number(root.enviar_producao) || 0, 'todas as datas'),
+          ...['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'].map(status =>
+            Object.hasOwn(persistentCounts, status)
+              ? card(status, Number(persistentCounts[status]) || 0, 'todas as datas')
+              : card(status, statusCounts[status] || 0)),
         ];
         const financialCards = [
           ['Pedidos', root.valor_pedidos_total],

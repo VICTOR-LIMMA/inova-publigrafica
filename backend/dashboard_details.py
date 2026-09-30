@@ -25,6 +25,13 @@ STATUS_DETAIL_TYPES = {
     "status_disponivel_retirada": "Disponível para Retirada",
     "status_entregue": "Entregue",
 }
+PERSISTENT_DETAIL_TYPES = {
+    "enviar_producao": "Enviar para produção",
+    "inova": "Arte-Final",
+    "status_arte_final": "Arte-Final",
+    "status_parcialmente_entregue": "Parcialmente Entregue",
+    "status_disponivel_retirada": "Disponível para Retirada",
+}
 
 
 class DashboardDetailsService:
@@ -68,7 +75,7 @@ class DashboardDetailsService:
         orders = [item for item in orders if item]
 
         status_filter = str(query.get("status", [""])[0] or "").strip()
-        if status_filter and detail_type != "receber":
+        if status_filter and detail_type not in PERSISTENT_DETAIL_TYPES and detail_type != "receber":
             orders = [item for item in orders if item["status"] == status_filter]
 
         in_period = lambda item: self._in_period(item["data"], start, end)
@@ -76,8 +83,14 @@ class DashboardDetailsService:
             items = budgets  # O cartão de orçamentos reúne todas as datas e todos os status.
         elif detail_type == "orcamentos_aprovacao":
             items = [item for item in budgets if in_period(item) and item["status"] == "Aguardando aprovação"]
-        elif detail_type == "enviar_producao":
-            items = [item for item in orders if in_period(item) and item["status"] == "Enviar para produção"]
+        elif detail_type in PERSISTENT_DETAIL_TYPES:
+            loja = str(query.get("loja", [""])[0] or "")
+            vendedor = str(query.get("vendedor", [""])[0] or "")
+            items = [item for item in orders if item["status"] == PERSISTENT_DETAIL_TYPES[detail_type]
+                     and (item["origem"] != "pedido_estruturado" or (
+                         (not loja or item["loja_id"] == loja)
+                         and (not vendedor or item["vendedor_id"] == vendedor)
+                     ))]
         elif detail_type in STATUS_DETAIL_TYPES:
             items = [item for item in orders if in_period(item) and item["status"] == STATUS_DETAIL_TYPES[detail_type]]
         elif detail_type == "abertos":
@@ -88,8 +101,6 @@ class DashboardDetailsService:
             items = [item for item in orders if in_period(item) and item["status"] in {"Disponível para Retirada", "Pronto"}]
         elif detail_type == "atrasados":
             items = [item for item in orders if item["prazo_entrega"] and item["prazo_entrega"] < today and item["status"] not in FINAL_STATUSES]
-        elif detail_type == "inova":
-            items = [item for item in orders if in_period(item) and item["status"] == "Arte-Final"]
         elif detail_type == "vendas":
             items = [item for item in orders if in_period(item)]
         elif detail_type == "recebido":

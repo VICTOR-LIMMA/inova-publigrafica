@@ -11,6 +11,11 @@ from .database import database_connection
 from .errors import ValidationError
 
 
+PERSISTENT_STATUSES = (
+    "Enviar para produção", "Arte-Final", "Parcialmente Entregue", "Disponível para Retirada",
+)
+
+
 class DashboardService:
     def __init__(self, path):
         self.path = path
@@ -83,6 +88,11 @@ class DashboardService:
                 "WHERE pedido_id = pedidos.id AND acao = 'criação do pedido' LIMIT 1) "
                 "AS criador_historico FROM pedidos" + sql_where + " ORDER BY criado_em DESC", args
             ).fetchall()
+            persistent_where = [*scope_where, "status IN (" + ", ".join("?" for _ in PERSISTENT_STATUSES) + ")"]
+            persistent_rows = connection.execute(
+                "SELECT status, COUNT(*) AS total FROM pedidos WHERE " + " AND ".join(persistent_where)
+                + " GROUP BY status", [*scope_args, *PERSISTENT_STATUSES],
+            ).fetchall()
             pending_orders = connection.execute(
                 "SELECT COALESCE(SUM(CASE WHEN saldo > 0 THEN saldo ELSE 0 END), 0) AS total "
                 "FROM pedidos" + scope_sql_where, scope_args,
@@ -132,6 +142,7 @@ class DashboardService:
             1 for row in overdue_order_rows if self._is_overdue(row["status"], row["prazo_entrega"], today)
         )
         status_count = Counter()
+        persistent_counts = Counter({row["status"]: row["total"] for row in persistent_rows})
         product_count = Counter()
         sales_by_day = defaultdict(float)
         sales_by_seller = defaultdict(float)
@@ -198,6 +209,8 @@ class DashboardService:
             if self._is_overdue(document.get("status"), legacy_deadline, today):
                 result["atrasados"] += 1
             document_status = str(document.get("status") or "")
+            if document_status in PERSISTENT_STATUSES:
+                persistent_counts[document_status] += 1
             if (inicio and document_date < inicio) or (fim and document_date > fim):
                 continue
             if status_filter and document_status != status_filter:
@@ -233,6 +246,9 @@ class DashboardService:
         result["por_status"] = [
             {"status": status, "total": total} for status, total in sorted(status_count.items())
         ]
+        result["pendencias_gerais"] = {status: persistent_counts[status] for status in PERSISTENT_STATUSES}
+        result["enviar_producao"] = persistent_counts["Enviar para produção"]
+        result["pedidos_inova"] = persistent_counts["Arte-Final"]
         result["produtos_mais_vendidos"] = [
             {"descricao": description, "quantidade": quantity}
             for description, quantity in product_count.most_common(8)
@@ -254,6 +270,7 @@ class DashboardService:
             "orcamentos_aprovacao": 0, "valor_orcamentos_aprovacao": 0.0,
             "orcamentos_total": 0, "valor_orcamentos_total": 0.0,
             "enviar_producao": 0,
+            "pendencias_gerais": {},
             "vendas_dia": 0.0, "vendas_mes": 0.0, "recebido_mes": 0.0,
             "saldo_a_receber": 0.0, "por_status": [], "por_loja": [],
             "por_pagamento": [], "vendas_por_dia": [], "vendas_por_vendedor": [], "produtos_mais_vendidos": [],
@@ -274,10 +291,6 @@ class DashboardService:
             result["pedidos_abertos"] += 1
         if status == "Produção":
             result["em_producao"] += 1
-        if status == "Arte-Final":
-            result["pedidos_inova"] += 1
-        if status == "Enviar para produção":
-            result["enviar_producao"] += 1
         if status in {"Disponível para Retirada", "Pronto"}:
             result["prontos"] += 1
         deadline = str(order.get("prazo_entrega") or "")

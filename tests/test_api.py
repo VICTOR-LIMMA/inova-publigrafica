@@ -746,6 +746,55 @@ class ApiTestCase(unittest.TestCase):
             self.request(f"/api/documentos/{budget['id']}/status", 'POST', {'status': 'Produção'})
         self.assertEqual(error.exception.code, 400)
 
+    def test_pendencias_operacionais_do_dashboard_incluem_todas_as_datas(self):
+        today = date.today().isoformat()
+        older = (date.today() - timedelta(days=60)).isoformat()
+        statuses = (
+            ('Enviar para produção', 'enviar_producao'),
+            ('Arte-Final', 'status_arte_final'),
+            ('Parcialmente Entregue', 'status_parcialmente_entregue'),
+            ('Disponível para Retirada', 'status_disponivel_retirada'),
+        )
+        _, structured = self.request('/api/pedidos', 'POST', {
+            'data_pedido': older, 'status': 'Enviar para produção',
+            'itens': [{'descricao': 'Banner antigo', 'quantidade': 1, 'valor_unitario': 20}],
+        })
+        for index, (status, _) in enumerate(statuses):
+            document = self.document(f'pendencia-antiga-{index}')
+            document.update({
+                'numero': f'{index + 10:06d}', 'tipo': 'Pedido', 'status': status,
+                'data': older, 'total': 30, 'valorPago': 0, 'valorRestante': 30,
+                'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+                'cliente': {'nome': 'Cliente antigo'},
+                'items': [{'desc': 'Adesivo', 'qtd': 1, 'valor': 30}],
+            })
+            self.request('/api/documentos', 'POST', document)
+
+        for start in (today, (date.today() - timedelta(days=6)).isoformat(),
+                      (date.today() - timedelta(days=29)).isoformat()):
+            period = f'inicio={start}&fim={today}&status=Produ%C3%A7%C3%A3o'
+            _, dashboard = self.request(f'/api/dashboard?{period}')
+            self.assertEqual(dashboard['pedidos_total'], 0)
+            self.assertEqual(dashboard['por_status'], [])
+            self.assertEqual(dashboard['enviar_producao'], 2)
+            self.assertEqual(dashboard['pedidos_inova'], 1)
+            self.assertEqual(dashboard['pendencias_gerais'], {
+                'Enviar para produção': 2, 'Arte-Final': 1,
+                'Parcialmente Entregue': 1, 'Disponível para Retirada': 1,
+            })
+            for index, (status, detail_type) in enumerate(statuses):
+                _, details = self.request(f'/api/dashboard/detalhes?tipo={detail_type}&{period}')
+                self.assertEqual({item['status'] for item in details['itens']}, {status})
+                self.assertEqual({item['id'] for item in details['itens']},
+                                 {f'pendencia-antiga-{index}', structured['id']} if index == 0
+                                 else {f'pendencia-antiga-{index}'})
+
+        self.request('/api/documentos/pendencia-antiga-0/status', 'POST', {'status': 'Produção'})
+        _, dashboard = self.request(f'/api/dashboard?inicio={today}&fim={today}')
+        self.assertEqual(dashboard['enviar_producao'], 1)
+        _, details = self.request(f'/api/dashboard/detalhes?tipo=enviar_producao&inicio={today}&fim={today}')
+        self.assertEqual([item['id'] for item in details['itens']], [structured['id']])
+
     def test_dashboard_e_pedidos_sao_gerais_para_todos_os_vendedores(self):
         today = date.today().isoformat()
         period = f'inicio={today}&fim={today}'
