@@ -577,7 +577,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/premium.css">
-<link rel="stylesheet" href="assets/css/requested-changes.css?v=20260930-4">
+<link rel="stylesheet" href="assets/css/requested-changes.css?v=20260930-5">
 <link rel="stylesheet" href="assets/css/financeiro.css?v=20260930-3">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -1039,12 +1039,13 @@
     document.getElementById('documentView').classList.toggle('is-pedido', els.tipo.value === 'Pedido');
     if(items.length===0){
       itemsBody.innerHTML = '<tr><td colspan="6"><div class="empty-items">Nenhum item adicionado. Clique em "Adicionar item" para começar.</div></td></tr>';
+      sizeQuantityColumn();
       updateTotals();
       return;
     }
     itemsBody.innerHTML = items.map(it => `
       <tr class="item-main-row" data-id="${it.id}">
-        <td><input type="text" class="desc" list="productSuggestions" autocomplete="off" value="${escapeHtml(it.desc)}" placeholder="Ex: Banner lona 2x1m"><label class="measure-toggle no-print"><input type="checkbox" ${it.unidade==='metro_quadrado'?'checked':''}><span class="measure-toggle-chip"><span class="measure-toggle-icon" aria-hidden="true">m²</span>Calcular por m²</span></label></td>
+        <td><input type="text" class="desc" list="productSuggestions" autocomplete="off" value="${escapeHtml(it.desc)}" placeholder="Ex: Banner lona 2x1m"><small class="item-description-full no-print" ${it.desc.length > 32 ? '' : 'hidden'}>${escapeHtml(it.desc)}</small><label class="measure-toggle no-print"><input type="checkbox" ${it.unidade==='metro_quadrado'?'checked':''}><span class="measure-toggle-chip"><span class="measure-toggle-icon" aria-hidden="true">m²</span>Calcular por m²</span></label></td>
         <td class="col-qtd"><input type="number" class="num qtd" min="0" step="1" value="${it.qtd}"></td>
         <td class="col-valor"><input type="number" class="num valor" min="0" step="0.01" value="${escapeHtml(it.unidade==='metro_quadrado'?it.preco_m2:it.valor)}" ${it.unidade==='metro_quadrado'?'readonly':''}></td>
         <td class="total-cell">${fmt(itemTotal(it))}</td>
@@ -1054,7 +1055,14 @@
       <tr class="item-measure-row no-print" data-id="${it.id}" ${it.unidade==='metro_quadrado'?'':'hidden'}><td colspan="6"><div class="item-measurements"><div class="item-measure-header"><strong>Medidas do item</strong><small>Informe as medidas em centímetros</small></div><div class="measure-fields"><label>Largura (cm)<input class="width-cm" type="number" min="0.01" step="0.01" value="${escapeHtml(it.largura_cm??'')}"></label><label>Altura (cm)<input class="height-cm" type="number" min="0.01" step="0.01" value="${escapeHtml(it.altura_cm??'')}"></label><label>Preço por m² (R$)<input class="rate-m2" type="number" min="0.01" step="0.01" value="${escapeHtml(it.preco_m2??'')}"></label><label class="minimum-field">Mínimo do item (R$)<input type="number" min="0.01" step="0.01" value="${escapeHtml(it.preco_minimo??45)}" ${it.produto_id?'readonly':''}></label></div><div class="measure-summary" aria-live="polite"></div></div></td></tr>
     `).join('');
     items.forEach(it=>{ if(it.unidade==='metro_quadrado') syncMeasuredRow(itemsBody.querySelector(`tr[data-id="${it.id}"]`),it) });
+    sizeQuantityColumn();
     updateTotals();
+  }
+
+  function sizeQuantityColumn(){
+    const digits = Math.max(3, ...Array.from(itemsBody.querySelectorAll('.qtd'), input => input.value.length));
+    const width = Math.max(96, Math.min(320, digits * 9 + 38));
+    itemsBody.closest('table')?.style.setProperty('--item-qty-width', `${width}px`);
   }
 
   function escapeHtml(s){
@@ -1081,8 +1089,16 @@
     const id = row.dataset.id;
     const it = items.find(x=>x.id===id);
     if(!it) return;
-    if(e.target.classList.contains('desc')) it.desc = e.target.value;
-    if(e.target.classList.contains('qtd')) it.qtd = Number(e.target.value)||0;
+    if(e.target.classList.contains('desc')){
+      it.desc = e.target.value;
+      const full = row.querySelector('.item-description-full');
+      full.textContent = it.desc;
+      full.hidden = it.desc.length <= 32;
+    }
+    if(e.target.classList.contains('qtd')){
+      it.qtd = Number(e.target.value)||0;
+      sizeQuantityColumn();
+    }
     if(e.target.classList.contains('valor')) it.valor = Number(e.target.value)||0;
     if(e.target.classList.contains('width-cm')) it.largura_cm=e.target.value;
     if(e.target.classList.contains('height-cm')) it.altura_cm=e.target.value;
@@ -1730,12 +1746,25 @@
       minimum.readOnly=Boolean(selected);
       if(selected && square) minimum.value=selected.preco_minimo;
       row.querySelector('[name=unidade]').disabled=Boolean(selected);
+      const description=row.querySelector('[name=descricao]').value;
+      const fullDescription=row.querySelector('.order-description-full');
+      fullDescription.textContent=description;
+      fullDescription.hidden=description.length<=32;
       calc();
     }
     function addItem(item={}){
       const row=document.createElement('div');row.className='catalog-form order-item';
       row.innerHTML=`<div class="field full"><label>Produto cadastrado (opcional)</label><select name="produto_id"><option value="">Item personalizado</option>${products.map(p=>`<option value="${p.id}">${escapeHtml(p.nome)}</option>`).join('')}</select></div>${catalogField('descricao','Descrição')}${catalogField('quantidade','Quantidade de peças','number',false,'min="0.01" step="0.01" value="1"')}<div class="field"><label>Unidade</label><select name="unidade"><option value="unidade">Unidade</option><option value="metro_quadrado">Metro quadrado</option><option value="metro">Metro</option><option value="servico">Serviço</option></select></div><div class="field"><label class="order-price-label">Valor unitário (R$)</label><input name="valor_unitario" type="number" min="0" step="0.01" value="0"></div><div class="order-measures full" hidden><input type="hidden" name="medida_unidade" value="cm">${catalogField('largura','Largura (cm)','number',false,'min="0.01" step="0.01" required')}${catalogField('altura','Altura (cm)','number',false,'min="0.01" step="0.01" required')}${catalogField('preco_minimo','Preço mínimo do item (R$)','number',false,'min="0.01" step="0.01" value="45" required')}</div><div class="field full order-item-total" aria-live="polite"></div><div class="field full"><button type="button" class="mini-btn danger">Remover item</button></div>`;
       body.append(row);
+      const descriptionInput=row.querySelector('[name=descricao]');
+      const fullDescription=document.createElement('small');
+      fullDescription.className='order-description-full';
+      fullDescription.hidden=true;
+      descriptionInput.after(fullDescription);
+      descriptionInput.addEventListener('input',()=>{
+        fullDescription.textContent=descriptionInput.value;
+        fullDescription.hidden=descriptionInput.value.length<=32;
+      });
       Object.entries(item).forEach(([k,v])=>{const e=row.querySelector(`[name="${k}"]`);if(e)e.value=v});
       row.querySelector('[name=produto_id]').onchange=e=>{
         const p=products.find(x=>x.id===e.target.value);
@@ -1829,7 +1858,7 @@
 })();
 </script>
 
-<script src="assets/js/requested-dashboard.js?v=20260930-5"></script>
+<script src="assets/js/requested-dashboard.js?v=20260930-6"></script>
 <script src="assets/js/app.js?v=20260928-3"></script>
 <script src="assets/js/navigation.js"></script>
 <script src="assets/js/document-summary.js"></script>

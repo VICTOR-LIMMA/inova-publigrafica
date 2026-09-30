@@ -5,10 +5,11 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 .dashboard-metrics .dash-grid { width: 100%; min-width: 0; }
 #dashContent .dashboard-metrics .dashboard-status-grid { grid-template-columns: repeat(8, minmax(105px, 1fr)); }
 #dashContent .dashboard-metrics .dashboard-finance-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.dashboard-expense-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
-.dashboard-expense-actions > button { min-height: 40px; padding: 8px 14px; border-radius: 9px; font-weight: 700; }
-.dashboard-expense-actions > span { color: #07875b; font-size: 12px; font-weight: 600; }
-.dashboard-expense-actions [hidden], .dashboard-expense-dialog [hidden] { display: none !important; }
+.dashboard-expense-card .dashboard-expense-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dashboard-expense-card .dashboard-expense-footer small { margin: 0; }
+.dashboard-expense-card #dashAddExpense { min-height: 32px; padding: 5px 10px; border-radius: 8px; font-size: 11px; line-height: 1.2; }
+.dashboard-expense-card #dashboardExpenseFeedback { display: block; margin-top: 8px; color: #07875b; font-size: 11px; font-weight: 600; }
+.dashboard-expense-card [hidden], .dashboard-expense-dialog [hidden] { display: none !important; }
 .dashboard-expense-dialog { box-sizing: border-box; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 24px; border: 0; border-radius: 16px; background: #fff; box-shadow: 0 20px 60px rgba(0,0,0,.25); color: var(--pg-text); }
 .dashboard-expense-dialog::backdrop { background: rgba(20,22,30,.58); }
 .dashboard-expense-dialog form { display: grid; gap: 14px; }
@@ -157,10 +158,20 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 .order-item { margin-bottom: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fffdf9; }
 .order-measures { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
 .order-item-total { padding: 10px 12px; border-radius: 8px; background: #eaf1f2; color: var(--ink); font-size: 12px; font-weight: 600; }
+#orderForm .order-item .field { min-width: 0; }
+#orderForm .order-item input[type="number"] { box-sizing: border-box; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
 #orderForm .order-item .mini-btn, #orderForm #addOrderItem { min-height: 36px; padding: 8px 12px; border-radius: 8px; font-weight: 600; }
 #orderForm .order-item .mini-btn:hover, #orderForm #addOrderItem:hover { border-color: var(--orange); background: #fff7ee; }
+/* Campos da tabela mostram quantidades completas; em telas estreitas a tabela rola. */
+.items-wrap { max-width: 100%; overflow-x: auto; }
+.items-wrap table.items { min-width: max(760px, calc(660px + var(--item-qty-width, 96px))); }
+.items-wrap table.items .col-qtd { width: var(--item-qty-width, 96px); }
+.items-wrap table.items .col-qtd input { box-sizing: border-box; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.item-description-full, .order-description-full { display: block; margin: 5px 7px 0; overflow-wrap: anywhere; white-space: normal; color: var(--pg-muted); font-size: 11px; line-height: 1.4; }
+.item-description-full[hidden], .order-description-full[hidden] { display: none !important; }
 @media (max-width: 760px) { .measure-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-@media (max-width: 650px) { .order-measures { grid-template-columns: 1fr; } .item-measure-header { display: block; } .item-measure-header small { display: block; margin-top: 3px; } }
+@media (max-width: 650px) { .order-measures { grid-template-columns: 1fr; } #orderForm .order-item { grid-template-columns: minmax(0,1fr); } .item-measure-header { display: block; } .item-measure-header small { display: block; margin-top: 3px; } }
+@media print { .items-wrap table.items { min-width: 0; } .items-wrap table.items .col-qtd { width: 70px; } .items-wrap { overflow: visible; } }
 @media (max-width: 1500px) {
   #dashContent .dashboard-metrics .dashboard-status-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
