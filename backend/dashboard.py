@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from .database import database_connection
 from .errors import ValidationError
@@ -83,6 +84,10 @@ class DashboardService:
             daily_goal = connection.execute(
                 "SELECT valor FROM dashboard_configuracao WHERE chave = 'meta_diaria'"
             ).fetchone()
+            daily_cash_out = connection.execute(
+                "SELECT COALESCE(SUM(valor), 0) AS total FROM saidas_caixa WHERE data_saida = ?",
+                (datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat(),),
+            ).fetchone()
             rows = connection.execute(
                 "SELECT pedidos.*, (SELECT usuario_id FROM historico_pedidos "
                 "WHERE pedido_id = pedidos.id AND acao = 'criação do pedido' LIMIT 1) "
@@ -134,6 +139,7 @@ class DashboardService:
 
         result = self._empty_result()
         result["meta_diaria"] = self._number(daily_goal["valor"]) if daily_goal else 1000
+        result["saidas_hoje"] = self._number(daily_cash_out["total"])
         result["pode_editar_meta_diaria"] = user["perfil"] == "administrador"
         result["valores_a_receber"] = (
             self._number(pending_orders["total"]) + self._number(pending_quick_sales["total"])
@@ -277,6 +283,7 @@ class DashboardService:
             "ultimos_pedidos": [], "entregas_hoje": [],
             "vendas_rapidas": [], "vendas_rapidas_total": 0.0, "vendas_rapidas_recebido": 0.0,
             "saldo_total": 0.0, "total_vendido": 0.0, "pago_total": 0.0, "valores_a_receber": 0.0,
+            "saidas_hoje": 0.0,
         }
 
     def _add_order(self, result, status_count, product_count, sales_by_day, order, today):

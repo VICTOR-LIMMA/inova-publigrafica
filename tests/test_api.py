@@ -7,7 +7,8 @@ import sqlite3
 import tempfile
 import threading
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
@@ -1330,6 +1331,80 @@ class ApiTestCase(unittest.TestCase):
         self.token = 'sessao-invalida'
         with self.assertRaises(HTTPError) as unauthenticated:
             self.request('/api/financeiro')
+        self.assertEqual(unauthenticated.exception.code, 401)
+
+    def test_saida_do_caixa_registra_login_e_aparece_no_financeiro(self):
+        today = datetime.now(ZoneInfo('America/Sao_Paulo')).date().isoformat()
+        older = (date.fromisoformat(today) - timedelta(days=40)).isoformat()
+        admin_token = self.token
+        isaac_id = self.auth.create_user('Isaac', 'isaac', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('isaac', 'senha-segura')
+        for invalid in (
+            {'categoria': 'Outro', 'descricao': 'Copo descartável', 'valor': 10},
+            {'categoria': 'Material Loja', 'descricao': '  ', 'valor': 10},
+            {'categoria': 'Material Loja', 'descricao': 'Copo descartável', 'valor': 0},
+            {'categoria': 'Material Loja', 'descricao': 'Copo descartável', 'valor': 10.999},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(HTTPError) as error:
+                self.request('/api/saidas', 'POST', invalid)
+            self.assertEqual(error.exception.code, 400)
+        status, first = self.request('/api/saidas', 'POST', {
+            'categoria': 'Material Loja', 'descricao': '  Copo descartável  ', 'valor': 10,
+            'usuario_id': 'falso', 'usuario_nome': 'Outro', 'data_saida': older,
+        })
+        self.assertEqual(status, 201)
+        self.assertEqual((first['usuario_id'], first['usuario_nome'], first['data_saida'],
+                          first['descricao'], first['valor']),
+                         (isaac_id, 'Isaac', today, 'Copo descartável', 10))
+        _, dashboard = self.request(f'/api/dashboard?inicio={older}&fim={older}')
+        self.assertEqual(dashboard['saidas_hoje'], 10)
+        with self.assertRaises(HTTPError) as forbidden:
+            self.request('/api/financeiro/saidas')
+        self.assertEqual(forbidden.exception.code, 403)
+        with self.assertRaises(HTTPError) as no_history:
+            self.request('/api/saidas')
+        self.assertEqual(no_history.exception.code, 405)
+
+        self.token = admin_token
+        _, second = self.request('/api/saidas', 'POST', {
+            'categoria': 'Motoboy', 'descricao': 'Entrega do banner', 'valor': 20.50,
+        })
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute('UPDATE saidas_caixa SET data_saida=? WHERE id=?', (older, second['id']))
+        self.request(f'/api/usuarios/{isaac_id}', 'PUT', {
+            'nome': 'Isaac Atualizado', 'login': 'isaac', 'perfil': 'vendedor', 'ativo': True,
+        })
+        _, report = self.request('/api/financeiro/saidas')
+        self.assertEqual(report['resumo'], {'lancamentos': 2, 'total_saidas': 30.5})
+        self.assertEqual({item['categoria']: item['total'] for item in report['por_categoria']},
+                         {'Material Loja': 10, 'Motoboy': 20.5})
+        self.assertEqual({item['id']: item['usuario_nome'] for item in report['dados']},
+                         {first['id']: 'Isaac', second['id']: 'Administrador'})
+        self.request(f'/api/usuarios/{isaac_id}', 'DELETE')
+        _, retained = self.request('/api/financeiro/saidas?busca=isaac')
+        self.assertEqual((retained['dados'][0]['usuario_id'], retained['dados'][0]['usuario_nome']),
+                         (None, 'Isaac'))
+        _, by_category = self.request('/api/financeiro/saidas?categoria=Material%20Loja')
+        self.assertEqual([item['descricao'] for item in by_category['dados']], ['Copo descartável'])
+        _, by_day = self.request(f'/api/financeiro/saidas?inicio={today}&fim={today}')
+        self.assertEqual([item['id'] for item in by_day['dados']], [first['id']])
+        _, by_search = self.request('/api/financeiro/saidas?busca=isaac')
+        self.assertEqual([item['id'] for item in by_search['dados']], [first['id']])
+        _, paged = self.request('/api/financeiro/saidas?por_pagina=1&pagina=2')
+        self.assertEqual((paged['total'], paged['total_paginas'], len(paged['dados'])), (2, 2, 1))
+        self.assertEqual(self.request('/api/dashboard')[1]['saidas_hoje'], 10)
+        self.assertEqual(self.request('/api/financeiro')[1]['resumo']['recebido'], 0)
+        initialize(self.server.application.settings.database_path)
+        self.assertEqual(self.request('/api/financeiro/saidas')[1]['resumo']['total_saidas'], 30.5)
+
+        for invalid_query in ('categoria=Outro', 'inicio=2026-09-32',
+                              'inicio=2026-10-02&fim=2026-10-01'):
+            with self.subTest(query=invalid_query), self.assertRaises(HTTPError) as error:
+                self.request('/api/financeiro/saidas?' + invalid_query)
+            self.assertEqual(error.exception.code, 400)
+        self.token = 'sessao-invalida'
+        with self.assertRaises(HTTPError) as unauthenticated:
+            self.request('/api/saidas', 'POST', {'categoria': 'Fornecedor', 'descricao': 'Papel', 'valor': 30})
         self.assertEqual(unauthenticated.exception.code, 401)
 
     def test_administrador_edita_e_exclui_usuario(self):

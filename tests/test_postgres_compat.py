@@ -4,10 +4,30 @@ import tempfile
 from pathlib import Path
 
 from backend.database import _postgres_sql, initialize, MIGRATIONS
-from backend.migrations import sequence_seed_v013, quick_sales_client_link_v014, product_minimum_v015, dashboard_goal_v016
+from backend.migrations import sequence_seed_v013, quick_sales_client_link_v014, product_minimum_v015, dashboard_goal_v016, cash_out_v017
 
 
 class PostgresCompatibilityTest(unittest.TestCase):
+    def test_migracao_de_saidas_e_reversivel_sem_apagar_lancamentos(self):
+        self.assertIn(cash_out_v017, MIGRATIONS)
+        self.assertTrue(cash_out_v017.RUN_ON_POSTGRES)
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / 'teste.db'
+            initialize(database_path)
+            with sqlite3.connect(database_path) as connection:
+                connection.execute(
+                    "INSERT INTO usuarios (id,nome,login,senha_hash,perfil,ativo,criado_em,atualizado_em) "
+                    "VALUES ('u','Isaac','isaac','hash','vendedor',1,'','')"
+                )
+                cash_out_v017.downgrade(connection)
+                cash_out_v017.upgrade(connection)
+                self.assertEqual(connection.execute("SELECT nome FROM usuarios WHERE id='u'").fetchone()[0], 'Isaac')
+                connection.execute(
+                    "INSERT INTO saidas_caixa VALUES ('s','Fornecedor','Papel',30,'2026-09-30','u','Isaac','')"
+                )
+                with self.assertRaises(ValueError):
+                    cash_out_v017.downgrade(connection)
+
     def test_meta_diaria_tem_migracao_reversivel_para_postgres(self):
         self.assertIn(dashboard_goal_v016, MIGRATIONS)
         self.assertTrue(dashboard_goal_v016.RUN_ON_POSTGRES)

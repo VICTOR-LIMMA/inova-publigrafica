@@ -23,6 +23,8 @@
   window.showRequestedDashboard = async function () {
     const catalogView = document.getElementById('catalogView');
     catalogView.innerHTML = `<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div>
+      <div class="dashboard-expense-actions"><button type="button" class="mini-btn" id="dashAddExpense">Registrar saída</button><span id="dashboardExpenseFeedback" role="status" hidden></span></div>
+      <dialog id="dashboardExpenseDialog" class="dashboard-expense-dialog" aria-labelledby="dashboardExpenseTitle"><form id="dashboardExpenseForm"><h2 id="dashboardExpenseTitle">Registrar saída de dinheiro</h2><p>O responsável será registrado automaticamente pelo login.</p><label>Tópico<select name="categoria" required><option value="">Selecione o tópico</option><option>Material Loja</option><option>Fornecedor</option><option>Motoboy</option><option>Adiantamentos</option></select></label><label class="dashboard-expense-description" hidden>O que foi pago?<input name="descricao" maxlength="300" placeholder="Ex.: copo descartável" required disabled></label><label>Valor (R$)<input name="valor" type="number" min="0.01" max="1000000000" step="0.01" required></label><small class="dashboard-expense-error" role="alert" hidden></small><div class="dashboard-expense-buttons"><button type="button" class="mini-btn" id="dashExpenseCancel">Cancelar</button><button type="submit" class="btn btn-primary">Salvar saída</button></div></form></dialog>
       <form id="dashboardOrderSearchForm" class="dashboard-order-search" role="search"><label for="dashboardOrderSearch">Buscar pedidos</label><div><input id="dashboardOrderSearch" type="search" placeholder="Nome do cliente ou número do pedido" autocomplete="off" maxlength="100"><button class="mini-btn" type="submit">Buscar</button><button class="mini-btn" id="dashboardOrderSearchClear" type="button" hidden>Limpar</button></div><small>Pesquisa todos os pedidos, independentemente dos filtros de data e status.</small></form>
       <section id="dashboardOrderSearchResults" class="dash-side dashboard-search-results" aria-live="polite" hidden></section>
       <div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;
@@ -76,6 +78,50 @@
       searchOrders();
       searchInput.focus();
     };
+    const expenseDialog = document.getElementById('dashboardExpenseDialog');
+    const expenseForm = document.getElementById('dashboardExpenseForm');
+    const expenseDescription = expenseForm.querySelector('.dashboard-expense-description');
+    const expenseError = expenseForm.querySelector('.dashboard-expense-error');
+    document.getElementById('dashAddExpense').onclick = () => {
+      expenseForm.reset();
+      expenseDescription.hidden = true;
+      expenseForm.elements.descricao.disabled = true;
+      expenseError.hidden = true;
+      expenseDialog.showModal();
+      expenseForm.elements.categoria.focus();
+    };
+    expenseForm.elements.categoria.onchange = () => {
+      const chosen = Boolean(expenseForm.elements.categoria.value);
+      expenseDescription.hidden = !chosen;
+      expenseForm.elements.descricao.disabled = !chosen;
+      if (chosen) expenseForm.elements.descricao.focus();
+    };
+    document.getElementById('dashExpenseCancel').onclick = () => expenseDialog.close();
+    expenseForm.onsubmit = async event => {
+      event.preventDefault();
+      const saveButton = expenseForm.querySelector('button[type="submit"]');
+      saveButton.disabled = true;
+      expenseError.hidden = true;
+      try {
+        const response = await fetch('/api/saidas', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({categoria: expenseForm.elements.categoria.value,
+            descricao: expenseForm.elements.descricao.value.trim(), valor: Number(expenseForm.elements.valor.value)}),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error?.message || 'Não foi possível registrar a saída.');
+        expenseDialog.close();
+        const feedback = document.getElementById('dashboardExpenseFeedback');
+        feedback.textContent = `Saída de ${money(result.valor)} registrada.`;
+        feedback.hidden = false;
+        await load();
+      } catch (error) {
+        expenseError.textContent = error.message;
+        expenseError.hidden = false;
+      } finally {
+        saveButton.disabled = false;
+      }
+    };
     async function load(days) {
       const content = document.getElementById('dashContent');
       content.className = 'dash-empty';
@@ -116,6 +162,7 @@
           ['Total Vendido', root.total_vendido],
           ['Pago', root.pago_total],
           ['Valores a Receber', root.valores_a_receber, 'todas as datas'],
+          ['Saídas de Hoje', root.saidas_hoje, 'somente hoje'],
         ].filter(([, value]) => value !== undefined).map(([label, value, detail]) => card(label, money(value), detail));
         const sales = root.vendas_por_dia || [], dailyGoal = Number(root.meta_diaria) || 1000;
         window.publigrafDailyGoal = dailyGoal;

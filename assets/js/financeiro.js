@@ -1,19 +1,29 @@
 /* Consulta financeira: disponível somente para administradores. */
 (function () {
   const forms = ['PIX', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Transferência', 'Boleto', 'Link de pagamento', 'Outro', 'Não informado'];
+  const expenseCategories = ['Material Loja', 'Fornecedor', 'Motoboy', 'Adiantamentos'];
   const money = value => Number(value || 0).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
   const dateBR = value => value ? String(value).split('-').reverse().join('/') : 'Não informada';
+  const timeBR = value => value ? new Date(value).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo'}) : '';
   const localISO = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
   let administrator = false;
   let currentQuery = '';
   let page = 1;
   let requestId = 0;
+  let expenseRequestId = 0;
 
   async function request(query) {
     const response = await fetch('/api/financeiro?' + query);
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error?.message || 'Não foi possível carregar o financeiro.');
+    return result;
+  }
+
+  async function requestExpenses(query) {
+    const response = await fetch('/api/financeiro/saidas?' + query);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error?.message || 'Não foi possível carregar as saídas.');
     return result;
   }
 
@@ -97,6 +107,38 @@
     }
   }
 
+  function expenseMarkup(result) {
+    const categoryRows = result.por_categoria.map(item => `<div><strong>${escape(item.categoria)}</strong><span>${money(item.total)}</span></div>`).join('');
+    const rows = result.dados.map(item => `<tr><td>${escape(dateBR(item.data_saida))}<small>${escape(timeBR(item.criado_em))}</small></td><td>${escape(item.categoria)}</td><td>${escape(item.descricao)}</td><td>${escape(item.usuario_nome)}</td><td class="finance-number">${money(item.valor)}</td></tr>`).join('');
+    return `<div class="finance-expense-summary"><div class="finance-card"><span>Saídas encontradas</span><strong>${money(result.resumo.total_saidas)}</strong><small>${result.resumo.lancamentos} ${result.resumo.lancamentos === 1 ? 'lançamento' : 'lançamentos'}</small></div><div class="finance-expense-categories">${categoryRows || '<p class="finance-empty">Nenhuma saída encontrada.</p>'}</div></div>
+      <div class="finance-table-scroll"><table class="finance-table finance-expense-table"><thead><tr><th>Data</th><th>Tópico</th><th>Descrição</th><th>Quem lançou</th><th>Valor</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="finance-empty">Nenhuma saída encontrada com esses filtros.</td></tr>'}</tbody></table></div>
+      <div class="finance-pagination"><button type="button" class="mini-btn" data-expense-page="${result.pagina - 1}" ${result.pagina <= 1 ? 'disabled' : ''}>Anterior</button><span>Página ${result.pagina} de ${result.total_paginas}</span><button type="button" class="mini-btn" data-expense-page="${result.pagina + 1}" ${result.pagina >= result.total_paginas ? 'disabled' : ''}>Próxima</button></div>`;
+  }
+
+  async function loadExpenses(nextPage = 1) {
+    const form = document.getElementById('financeExpenseFilters');
+    const target = document.getElementById('financeExpenseResults');
+    if (!form || !target) return;
+    if (form.elements.inicio.value && form.elements.fim.value && form.elements.inicio.value > form.elements.fim.value) {
+      target.textContent = 'A data inicial não pode ser posterior à final.';
+      return;
+    }
+    const id = ++expenseRequestId;
+    target.innerHTML = '<div class="loading-state">Carregando saídas...</div>';
+    try {
+      const query = new URLSearchParams(queryFromForm(form));
+      query.set('pagina', nextPage);
+      const result = await requestExpenses(query.toString());
+      if (id !== expenseRequestId || !target.isConnected) return;
+      target.innerHTML = expenseMarkup(result);
+      target.querySelectorAll('[data-expense-page]').forEach(button => button.onclick = () => loadExpenses(Number(button.dataset.expensePage)));
+    } catch (error) {
+      if (id === expenseRequestId && target.isConnected) {
+        target.innerHTML = `<div class="finance-error" role="alert">${escape(error.message)}</div>`;
+      }
+    }
+  }
+
   function csvCell(value) {
     let content = String(value ?? '');
     if (/^[\s]*[=+@\-]/.test(content)) content = "'" + content;
@@ -153,9 +195,10 @@
       button.setAttribute('aria-current', active ? 'page' : 'false');
     });
     document.getElementById('pageTitle').textContent = 'Financeiro';
-    document.getElementById('pageSubtitle').textContent = 'Pedidos, recebimentos e valores em aberto';
+    document.getElementById('pageSubtitle').textContent = 'Pedidos, recebimentos, valores em aberto e saídas';
     const formOptions = forms.map(form => `<option value="${escape(form)}">${escape(form)}</option>`).join('');
-    view.innerHTML = `<section class="catalog-card finance-heading"><div><h2>Financeiro</h2><p>Consulte os pagamentos de todos os atendimentos. Apenas administradores têm acesso.</p></div><button type="button" class="mini-btn" id="financeExport">Baixar planilha CSV</button></section>
+    const categoryOptions = expenseCategories.map(category => `<option value="${escape(category)}">${escape(category)}</option>`).join('');
+    view.innerHTML = `<section class="catalog-card finance-heading"><div><h2>Financeiro</h2><p>Consulte entradas e saídas de todos os atendimentos. Apenas administradores têm acesso.</p></div><div class="finance-heading-actions"><a class="mini-btn" href="#financeExpenses">Ver saídas</a><button type="button" class="mini-btn" id="financeExport">Baixar planilha CSV</button></div></section>
       <section class="catalog-card finance-filters"><form id="financeFilters" class="finance-filter-grid">
         <label class="finance-search">Buscar pedido, cliente ou produto<input name="busca" type="search" maxlength="120" placeholder="Número do pedido, nome ou descrição"></label>
         <label>Data inicial<input name="inicio" type="date"></label><label>Data final<input name="fim" type="date"></label>
@@ -165,14 +208,22 @@
         <div class="finance-filter-actions"><button class="btn btn-primary" type="submit">Aplicar filtros</button><button class="mini-btn" type="button" id="financeClear">Limpar</button></div>
       </form><div class="finance-shortcuts"><span>Período:</span><button type="button" class="mini-btn" data-finance-days="1">Hoje</button><button type="button" class="mini-btn" data-finance-days="7">7 dias</button><button type="button" class="mini-btn" data-finance-days="30">30 dias</button><button type="button" class="mini-btn" data-finance-days="0">Todas as datas</button></div>
       <p class="finance-note">O período usa a data do pedido ou da venda rápida. Quando um pedido tem várias formas de pagamento, o filtro soma somente os valores pagos na forma escolhida.</p></section>
-      <div id="financeResults" aria-live="polite"></div>`;
+      <div id="financeResults" aria-live="polite"></div>
+      <section class="catalog-card finance-expenses" id="financeExpenses"><h3>Saídas do caixa</h3><p>Histórico detalhado das saídas, com o nome de quem registrou. Sem período selecionado, mostra todas as datas.</p>
+        <form id="financeExpenseFilters" class="finance-filter-grid"><label>Buscar descrição ou responsável<input name="busca" type="search" maxlength="120" placeholder="Ex.: copo descartável ou Isaac"></label><label>Data inicial<input name="inicio" type="date"></label><label>Data final<input name="fim" type="date"></label><label>Tópico<select name="categoria"><option value="">Todos os tópicos</option>${categoryOptions}</select></label><div class="finance-filter-actions"><button type="submit" class="btn btn-primary">Filtrar saídas</button><button type="button" class="mini-btn" id="financeExpenseClear">Limpar</button></div></form>
+        <div id="financeExpenseResults" aria-live="polite"></div>
+      </section>`;
     const filter = view.querySelector('#financeFilters');
     setPeriod(filter, 30);
     filter.onsubmit = event => {event.preventDefault();load()};
     view.querySelector('#financeClear').onclick = () => {filter.reset();setPeriod(filter, 0);load()};
     view.querySelectorAll('[data-finance-days]').forEach(button => button.onclick = () => {setPeriod(filter, Number(button.dataset.financeDays));load()});
     view.querySelector('#financeExport').onclick = event => exportCSV(event.currentTarget);
+    const expenseFilter = view.querySelector('#financeExpenseFilters');
+    expenseFilter.onsubmit = event => {event.preventDefault();loadExpenses()};
+    view.querySelector('#financeExpenseClear').onclick = () => {expenseFilter.reset();loadExpenses()};
     load();
+    loadExpenses();
   }
 
   async function initialize() {

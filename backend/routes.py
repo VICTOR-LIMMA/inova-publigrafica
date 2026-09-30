@@ -13,6 +13,7 @@ from .quick_sales import QuickSaleService
 from .dashboard import DashboardService
 from .dashboard_details import DashboardDetailsService
 from .finance import FinanceService
+from .cash_out import CashOutService
 from .delivery_schedule import DeliveryScheduleService
 from .sequences import SequenceService
 from .services import RecordService
@@ -39,6 +40,7 @@ class ApiRoutes:
         self.dashboard = DashboardService(records.database_path)
         self.dashboard_details = DashboardDetailsService(records.database_path)
         self.finance = FinanceService(records.database_path)
+        self.cash_out = CashOutService(records.database_path)
         self.delivery_schedule = DeliveryScheduleService(records.database_path)
         self.cookie_secure = cookie_secure
         self.database_engine = database_engine
@@ -124,6 +126,14 @@ class ApiRoutes:
                 raise ApiError(403, 'autorizacao_negada', 'Credenciais de administrador inválidas.')
             return 200, self.quick_sales.cancel_sale(parts[2], credentials.get('motivo'), administrator_id)
         if parts[1]=='relatorios' and method=='GET': return 200,self._report(query)
+        if parts == ['api', 'saidas']:
+            if method == 'POST': return 201, self.cash_out.create(payload, user)
+            raise ApiError(405, 'metodo_nao_permitido', 'Método não permitido para esta rota.')
+        if parts == ['api', 'financeiro', 'saidas']:
+            if user['perfil'] != 'administrador':
+                raise ApiError(403, 'sem_permissao', 'Acesso não autorizado.')
+            if method == 'GET': return 200, self.cash_out.report(query)
+            raise ApiError(405, 'metodo_nao_permitido', 'Método não permitido para esta rota.')
         if parts == ['api', 'financeiro']:
             if user['perfil'] != 'administrador':
                 raise ApiError(403, 'sem_permissao', 'Acesso não autorizado.')
