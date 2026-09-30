@@ -408,7 +408,8 @@ class RecordService:
         total = RecordService._payment_number(previous.get("total", 0))
         previous_payments = RecordService._payments(previous, allow_legacy=True)
         legacy_unchanged = incoming.get("pagamentos") is None and incoming.get("valorPago") == previous.get("valorPago")
-        incoming_payments = RecordService._payments(incoming, allow_legacy=legacy_unchanged)
+        incoming_payments = RecordService._payments(incoming, allow_legacy=legacy_unchanged,
+                                                    previous=previous_payments)
         if incoming_payments[:len(previous_payments)] != previous_payments:
             raise ValidationError("Pagamentos já registrados não podem ser alterados.")
         paid = sum(payment["valor"] for payment in incoming_payments)
@@ -461,7 +462,8 @@ class RecordService:
             raise ValidationError("Valor de pagamento inválido.") from error
 
     @staticmethod
-    def _payments(document: dict[str, Any], allow_legacy: bool = False) -> list[dict[str, Any]]:
+    def _payments(document: dict[str, Any], allow_legacy: bool = False,
+                  previous: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         raw = document.get("pagamentos")
         paid = RecordService._payment_number(document.get("valorPago", 0))
         # Mantém a compatibilidade com documentos antigos, que guardavam apenas
@@ -474,7 +476,7 @@ class RecordService:
         if not isinstance(raw, list):
             raise ValidationError("Pagamentos inválidos.")
         normalized = []
-        for payment in raw:
+        for index, payment in enumerate(raw):
             if not isinstance(payment, dict):
                 raise ValidationError("Pagamento inválido.")
             value = RecordService._payment_number(payment.get("valor"))
@@ -486,7 +488,21 @@ class RecordService:
             method = method or "Outro"
             if method not in PAYMENT_METHODS:
                 raise ValidationError("Selecione uma forma de pagamento válida.")
-            normalized.append({"valor": value, "forma": method})
+            item = {"valor": value, "forma": method}
+            if previous is not None and index < len(previous):
+                old = previous[index]
+                if value != old["valor"] or method != old["forma"]:
+                    raise ValidationError("Pagamentos já registrados não podem ser alterados.")
+                if old.get("registradoEm"):
+                    item["registradoEm"] = old["registradoEm"]
+            elif previous is not None:
+                # O relógio do servidor define a data, sem confiar no navegador.
+                item["registradoEm"] = datetime.now(timezone.utc).isoformat()
+            elif payment.get("registradoEm"):
+                item["registradoEm"] = payment["registradoEm"]
+            normalized.append(item)
+        if previous and len(normalized) < len(previous):
+            raise ValidationError("Pagamentos já registrados não podem ser removidos.")
         return normalized
 
     @staticmethod
@@ -495,7 +511,8 @@ class RecordService:
             return
         total = RecordService._payment_number(document.get("total", 0))
         legacy_unchanged = previous is not None and document.get("pagamentos") is None and document.get("valorPago") == previous.get("valorPago")
-        payments = RecordService._payments(document, allow_legacy=legacy_unchanged)
+        previous_payments = RecordService._payments(previous, allow_legacy=True) if previous and previous.get("tipo") == "Pedido" else []
+        payments = RecordService._payments(document, allow_legacy=legacy_unchanged, previous=previous_payments)
         paid = sum(payment["valor"] for payment in payments)
         if paid > total:
             raise ValidationError("O valor pago não pode ser maior que o total do pedido.")

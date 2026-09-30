@@ -19,7 +19,7 @@
     host.innerHTML='<div class="loading-state">Carregando vendas rápidas...</div>';
     try{
       const sales=await request('/api/vendas-rapidas');
-      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Total <b>${money(sale.valor_vendido)}</b></span><span>Valor pago <b>${money(sale.valor_pago)}</b></span>${!sale.cancelado_em&&Number(sale.saldo)>0?`<span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions">${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
+      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Total <b>${money(sale.valor_vendido)}</b></span><span>Valor pago <b>${money(sale.valor_pago)}</b></span>${!sale.cancelado_em&&Number(sale.saldo)>0?`<span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions"><button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
     }catch(error){host.innerHTML=`<div class="empty-state">${escape(error.message)}</div>`}
   }
   function actionPanel(host, content){
@@ -27,6 +27,16 @@
     if(!panel){panel=document.createElement('section');panel.id='quickSaleAction';panel.className='catalog-card';host.after(panel)}
     panel.innerHTML=content;
     return panel;
+  }
+  async function showPayments(saleId, host){
+    try{
+      const payments=await request(`/api/vendas-rapidas/${encodeURIComponent(saleId)}/pagamentos`);
+      const rows=payments.length?payments.map(payment=>{
+        const day=String(payment.data_pagamento||'').split('-').reverse().join('/');
+        return `<div class="payment-item"><span>${escape(payment.forma_pagamento)} · ${escape(day)}${payment.cancelado_em?' · cancelado':''}</span><strong>${money(payment.valor)}</strong></div>`;
+      }).join(''):'<p>Nenhum pagamento registrado.</p>';
+      actionPanel(host,`<h2>Pagamentos da venda rápida</h2><div class="payment-list">${rows}</div>`).scrollIntoView({block:'nearest'});
+    }catch(error){toast(error.message)}
   }
   function showCancel(saleId, host){
     const panel=actionPanel(host,`<div class="catalog-head"><div><h2>Cancelar venda rápida</h2><p>O cancelamento mantém o histórico e exige autorização pontual de administrador.</p></div></div><form class="catalog-form" id="quickCancelForm"><div class="field"><label for="quickCancelLogin">Login do administrador</label><input id="quickCancelLogin" name="login" autocomplete="username" required></div><div class="field"><label for="quickCancelPassword">Senha do administrador</label><input id="quickCancelPassword" name="senha" type="password" autocomplete="current-password" required></div><div class="field full"><label for="quickCancelReason">Motivo do cancelamento</label><textarea id="quickCancelReason" name="motivo" required></textarea></div><div class="field full"><button class="btn btn-danger" type="submit">Confirmar cancelamento da venda</button></div></form>`);
@@ -200,7 +210,7 @@
         await renderList(list);
       }catch(error){toast(error.message)}finally{button.disabled=false}
     };
-    list.onclick=event=>{const receive=event.target.closest('[data-receive-quick]'),cancel=event.target.closest('[data-cancel-quick]');if(receive)showReceive(receive.dataset.receiveQuick,list);if(cancel)showCancel(cancel.dataset.cancelQuick,list)};
+    list.onclick=event=>{const receive=event.target.closest('[data-receive-quick]'),cancel=event.target.closest('[data-cancel-quick]'),payments=event.target.closest('[data-payments-quick]');if(receive)showReceive(receive.dataset.receiveQuick,list);if(cancel)showCancel(cancel.dataset.cancelQuick,list);if(payments)showPayments(payments.dataset.paymentsQuick,list)};
     await renderList(list);
   };
 })();

@@ -1,8 +1,11 @@
 /* Lançamentos de pagamentos separados por forma, sem alterar pagamentos já registrados. */
 (function(){
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  const paymentDate=item=>item.registradoEm
+    ? new Date(item.registradoEm).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})
+    : `${(document.getElementById('fData')?.value||'').split('-').reverse().join('/')} (histórico)`;
   const parse=()=>{try{return JSON.parse(document.getElementById('fPagamentos').value||'[]')}catch(_){return []}};
-  function render(){const input=document.getElementById('fPagamentos'),paid=document.getElementById('fValorPago'),list=document.getElementById('paymentList');if(!input||!paid||!list)return;const items=parse();const total=items.reduce((sum,item)=>sum+(Number(item.valor)||0),0);paid.value=total;paid.dispatchEvent(new Event('input',{bubbles:true}));list.innerHTML=items.length?items.map(item=>`<div class="payment-item"><span>${item.forma||'Outro'}</span><strong>${money(item.valor)}</strong></div>`).join(''):'<small>Nenhum pagamento registrado.</small>'}
+  function render(){const input=document.getElementById('fPagamentos'),paid=document.getElementById('fValorPago'),list=document.getElementById('paymentList');if(!input||!paid||!list)return;const items=parse();const total=items.reduce((sum,item)=>sum+(Number(item.valor)||0),0);paid.value=total;paid.dispatchEvent(new Event('input',{bubbles:true}));list.innerHTML=items.length?items.map(item=>`<div class="payment-item"><span>${item.forma||'Outro'} · ${paymentDate(item)}</span><strong>${money(item.valor)}</strong></div>`).join(''):'<small>Nenhum pagamento registrado.</small>'}
   function warn(message){document.getElementById('toastMsg').textContent=message;document.getElementById('toast').classList.add('show');setTimeout(()=>document.getElementById('toast').classList.remove('show'),2400)}
   function add(){
     const amount=document.getElementById('fNovoPagamento'),method=document.getElementById('fNovaFormaPagamento'),remaining=document.getElementById('fValorRestante');

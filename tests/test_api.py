@@ -19,6 +19,7 @@ from backend.app import Application
 from backend.config import Settings
 from backend.database import initialize
 from backend.auth import AuthService
+from backend.payment_dates import payment_date
 
 
 class ApiTestCase(unittest.TestCase):
@@ -726,7 +727,7 @@ class ApiTestCase(unittest.TestCase):
             self.token = token
             _, dashboard = self.request(f'/api/dashboard?{period}')
             values = {item['vendedor']: item['total'] for item in dashboard['vendas_por_vendedor']}
-            self.assertEqual(values, {'Atendimento Alice': 25, 'Atendimento Bruno': 25,
+            self.assertEqual(values, {'Atendimento Alice': 32, 'Atendimento Bruno': 25,
                                       'Administrador': 5})
             self.assertEqual(sum(values.values()), dashboard['total_vendido'])
         _, older = self.request(f'/api/dashboard?inicio={previous}&fim={today}')
@@ -1161,7 +1162,8 @@ class ApiTestCase(unittest.TestCase):
         check(future_day, 210)
         self.request('/api/documentos', 'POST', {
             **saved_legacy, 'valorPago': 100,
-            'pagamentos': [{'valor': 100, 'forma': 'PIX'}],
+            'pagamentos': [*self.request('/api/documentos')[1][0]['pagamentos'],
+                           {'valor': 50, 'forma': 'PIX'}],
         })
         self.request(f"/api/pagamentos/{structured['id']}", 'POST',
                      {'valor': 100, 'forma_pagamento': 'PIX'})
@@ -1364,6 +1366,83 @@ class ApiTestCase(unittest.TestCase):
         with self.assertRaises(HTTPError) as forbidden:
             self.request('/api/financeiro')
         self.assertEqual(forbidden.exception.code, 403)
+
+    def test_documento_parcelas_em_dias_diferentes_conciliam_dashboard_e_financeiro(self):
+        today = datetime.now(ZoneInfo('America/Sao_Paulo')).date()
+        old_day = (today - timedelta(days=2)).isoformat()
+        current_day = today.isoformat()
+        doc = self.document('pedido-parcelado')
+        doc.update({'tipo': 'Pedido', 'data': old_day, 'prazoEntrega': current_day,
+                    'total': 100, 'pagamentos': [{'valor': 40, 'forma': 'PIX'}]})
+        _, saved = self.request('/api/documentos', 'POST', doc)
+        self.assertEqual(payment_date(saved['pagamentos'][0]['registradoEm']), current_day)
+
+        # Simula uma parcela já registrada no dia anterior, sem depender do relógio do teste.
+        saved['pagamentos'][0]['registradoEm'] = old_day + 'T15:00:00-03:00'
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute('UPDATE registros SET dados_json=? WHERE id=?',
+                               (json.dumps(saved), saved['id']))
+        _, previous = self.request('/api/documentos')
+        previous = previous[0]
+        previous['pagamentos'].append({'valor': 60, 'forma': 'Dinheiro',
+                                       'registradoEm': '2000-01-01T00:00:00Z'})
+        _, updated = self.request('/api/documentos', 'POST', previous)
+        self.assertEqual([payment_date(p['registradoEm']) for p in updated['pagamentos']],
+                         [old_day, current_day])
+        self.assertEqual([p['valor'] for p in updated['pagamentos']], [40, 60])
+        _, edited = self.request('/api/documentos', 'POST', {**updated, 'status': 'Produção'})
+        self.assertEqual(edited['pagamentos'], updated['pagamentos'])
+
+        for day, gross, receipt in ((old_day, 100, 40), (current_day, 0, 60)):
+            period = f'inicio={day}&fim={day}'
+            _, dashboard = self.request(f'/api/dashboard?{period}')
+            self.assertEqual((dashboard['valor_pedidos_total'], dashboard['total_vendido'],
+                              dashboard['valores_a_receber']), (gross, receipt, 0))
+            self.assertEqual(dashboard['vendas_por_dia'], [{'data': day, 'total': receipt}])
+            _, details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
+            self.assertEqual((details['itens'][0]['valor_pago'], details['itens'][0]['datas_pagamento']),
+                             (receipt, [day]))
+            _, report = self.request(f'/api/financeiro?{period}')
+            self.assertEqual((report['resumo']['valor_pedidos'], report['resumo']['recebido']),
+                             (gross, receipt))
+            self.assertEqual(report['dados'][0]['pagamentos_periodo'][0]['data'], day)
+
+    def test_pagamentos_estruturados_e_vendas_rapidas_usam_dia_do_recebimento(self):
+        today = datetime.now(ZoneInfo('America/Sao_Paulo')).date()
+        old_day = (today - timedelta(days=2)).isoformat()
+        current_day = today.isoformat()
+        _, order = self.request('/api/pedidos', 'POST', {
+            'data_pedido': old_day, 'valor_pago': 25, 'forma_pagamento': 'PIX',
+            'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 50}],
+        })
+        _, sale = self.request('/api/vendas-rapidas', 'POST', {
+            'data_venda': old_day, 'descricao': 'Cópias', 'valor_vendido': 20,
+            'valor_pago': 10, 'forma_pagamento': 'PIX', 'loja': 'Loja G1',
+        })
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute('UPDATE pagamentos SET data_pagamento=? WHERE pedido_id=?', (old_day, order['id']))
+            connection.execute('UPDATE vendas_rapidas_pagamentos SET criado_em=? WHERE venda_rapida_id=?',
+                               (old_day + 'T15:00:00-03:00', sale['id']))
+        self.request(f"/api/pagamentos/{order['id']}", 'POST', {'valor': 25, 'forma_pagamento': 'PIX'})
+        self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos", 'POST',
+                     {'valor': 10, 'forma_pagamento': 'PIX'})
+        _, detail = self.request(f"/api/pedidos/{order['id']}")
+        self.assertEqual(sorted(p['data_pagamento'] for p in detail['pagamentos']), [old_day, current_day])
+        _, quick_payments = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos")
+        self.assertEqual(sorted(payment_date(p['criado_em']) for p in quick_payments), [old_day, current_day])
+        for day in (old_day, current_day):
+            period = f'inicio={day}&fim={day}'
+            dashboard = self.request(f'/api/dashboard?{period}')[1]
+            report = self.request(f'/api/financeiro?{period}')[1]
+            self.assertEqual((dashboard['total_vendido'], report['resumo']['recebido']), (35, 35))
+            self.assertEqual((dashboard['valor_pedidos_total'], dashboard['vendas_rapidas_total']),
+                             (50, 20) if day == old_day else (0, 0))
+            self.assertEqual((report['resumo']['valor_pedidos'], report['resumo']['valor_vendas_rapidas']),
+                             (50, 20) if day == old_day else (0, 0))
+
+    def test_fuso_de_pagamento_usa_dia_da_loja(self):
+        self.assertEqual(payment_date('2026-10-02T01:30:00+00:00'), '2026-10-01')
+        self.assertEqual(payment_date('2026-10-02T01:30:00'), '2026-10-01')
 
     def test_financeiro_valida_periodo_e_nao_expoe_sem_login(self):
         _, order = self.request('/api/pedidos', 'POST', {

@@ -2,6 +2,7 @@ from datetime import datetime,timezone
 from uuid import uuid4
 from .database import database_connection
 from .errors import ValidationError
+from .payment_dates import local_today, payment_date
 FORMS={'PIX','dinheiro','cartao_debito','cartao_credito','transferencia','boleto','link_pagamento','Link de pagamento','outro'}
 class PaymentService:
  def __init__(self,path):self.path=path
@@ -11,9 +12,19 @@ class PaymentService:
   form=str((data or {}).get('forma_pagamento',''))
   if value<=0 or form not in FORMS:raise ValidationError('Dados de pagamento inválidos.')
   now=self.now();id=str(uuid4())
+  requested_date=(data or {}).get('data_pagamento')
+  payment_day=payment_date(requested_date) if requested_date else local_today()
+  if not payment_day:raise ValidationError('Data do pagamento inválida.')
   with database_connection(self.path) as c:
-   if not c.execute('SELECT 1 FROM pedidos WHERE id=?',(pedido,)).fetchone():raise ValidationError('Pedido não encontrado.')
-   c.execute('INSERT INTO pagamentos VALUES (?,?,?,?,?,?,?,?,?,?,?)',(id,pedido,data.get('data_pagamento') or now[:10],value,form,int(data.get('quantidade_parcelas') or 1),data.get('observacao'),user,now,None,None));self.recalc(c,pedido);self.history(c,pedido,user,'pagamento','valor_pago',None,value,data.get('observacao'),now)
+   order=c.execute('SELECT * FROM pedidos WHERE id=?',(pedido,)).fetchone()
+   if not order:raise ValidationError('Pedido não encontrado.')
+   recorded=c.execute('SELECT COALESCE(SUM(valor),0) FROM pagamentos WHERE pedido_id=? AND cancelado_em IS NULL',(pedido,)).fetchone()[0]
+   old_paid=float(order['valor_pago'])
+   if old_paid+value>float(order['total'])+0.005:raise ValidationError('O pagamento não pode ser maior que o saldo restante.')
+   if old_paid>float(recorded)+0.005:
+    c.execute('INSERT INTO pagamentos (id,pedido_id,data_pagamento,valor,forma_pagamento,quantidade_parcelas,recebido_por,criado_em) VALUES (?,?,?,?,?,?,?,?)',
+              (str(uuid4()),pedido,payment_date(order['criado_em'],order['data_pedido']),old_paid-float(recorded),order['forma_pagamento'] or 'outro',1,order['criado_por'],order['criado_em']))
+   c.execute('INSERT INTO pagamentos VALUES (?,?,?,?,?,?,?,?,?,?,?)',(id,pedido,payment_day,value,form,int(data.get('quantidade_parcelas') or 1),data.get('observacao'),user,now,None,None));self.recalc(c,pedido);self.history(c,pedido,user,'pagamento','valor_pago',None,value,data.get('observacao'),now)
   return self.list(pedido)
  def cancel(self,id,data,user=None):
   reason=str((data or {}).get('motivo_cancelamento','')).strip()

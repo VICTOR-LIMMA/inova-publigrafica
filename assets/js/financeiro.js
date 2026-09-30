@@ -77,7 +77,7 @@
     return `<div class="finance-summary">
       ${summaryCard('Pedidos lançados', summary.valor_pedidos, 'Valor dos pedidos', 'clipboard-list', 'purple', 'pedido')}
       ${summaryCard('Vendas rápidas', summary.valor_vendas_rapidas, 'Valor das vendas rápidas', 'zap', 'pink', 'venda_rapida')}
-      ${summaryCard(method ? `Recebido por ${escape(method)}` : 'Recebido', summary.recebido, 'Pagamentos dos lançamentos encontrados', 'wallet', 'green')}
+      ${summaryCard(method ? `Recebido por ${escape(method)}` : 'Recebido', summary.recebido, 'Pagamentos na data selecionada', 'wallet', 'green')}
       ${summaryCard('Saídas', expenseSummary.total_saidas, `${expenseSummary.lancamentos} ${expenseSummary.lancamentos === 1 ? 'lançamento' : 'lançamentos'} no período`, 'arrow-up-right', 'orange', 'saidas')}
     </div><div class="finance-balances">
       <div class="finance-balance"><span>A receber nos resultados</span><strong>${money(summary.a_receber_periodo)}</strong><small>Saldo dos pedidos e vendas encontrados</small></div>
@@ -91,7 +91,7 @@
       ? result.por_forma.map(item => `<div class="finance-form-row"><div><strong>${escape(item.forma)}</strong><span>${money(item.total)}</span></div><div class="finance-bar"><span style="width:${Math.min(100, item.total / maximum * 100)}%"></span></div></div>`).join('')
       : '<p class="finance-empty">Nenhum pagamento encontrado nesses filtros.</p>';
     const rows = result.dados.map(item => `<tr>
-      <td><strong>${item.tipo === 'pedido' ? `Pedido Nº ${escape(item.numero)}` : 'Venda rápida'}</strong><small>${escape(dateBR(item.data))} · ${escape(item.atendimento)}</small></td>
+      <td><strong>${item.tipo === 'pedido' ? `Pedido Nº ${escape(item.numero)}` : 'Venda rápida'}</strong><small>Venda: ${escape(dateBR(item.data))} · ${escape(item.atendimento)}</small>${item.pagamentos_periodo.length ? `<small>Pagamento: ${escape([...new Set(item.pagamentos_periodo.map(payment => dateBR(payment.data)))].join(', '))}</small>` : ''}</td>
       <td><strong>${escape(item.cliente)}</strong><small>${escape(item.descricao)}</small></td>
       <td><span class="finance-status is-${escape(item.situacao)}">${({pendente:'Pendente', parcial:'Parcial', quitado:'Quitado'})[item.situacao] || 'Pendente'}</span><small>${escape(item.formas.join(', ') || 'Sem pagamento')}</small></td>
       <td class="finance-number">${money(item.total)}</td>
@@ -99,8 +99,8 @@
       <td class="finance-number">${money(item.saldo)}</td>
     </tr>`).join('');
     return `<div class="finance-content">
-      <section class="catalog-card finance-breakdown"><h3>Recebimentos por forma</h3><p>Valores registrados nos lançamentos encontrados.</p>${breakdown}</section>
-      <section class="catalog-card finance-list"><div class="finance-list-heading"><div><h3>Lançamentos encontrados</h3><p>${result.total} ${result.total === 1 ? 'resultado' : 'resultados'} · Valores a receber consideram o saldo total de cada lançamento.</p></div></div>
+      <section class="catalog-card finance-breakdown"><h3>Recebimentos por forma</h3><p>Pagamentos registrados no período selecionado.</p>${breakdown}</section>
+      <section class="catalog-card finance-list"><div class="finance-list-heading"><div><h3>Lançamentos encontrados</h3><p>${result.total} ${result.total === 1 ? 'resultado' : 'resultados'} · Pedidos do período e pedidos com pagamento no período. O saldo considera o lançamento inteiro.</p></div></div>
         <div class="finance-table-scroll"><table class="finance-table"><thead><tr><th>Lançamento</th><th>Cliente / descrição</th><th>Situação / formas</th><th>Total</th><th>${method ? 'Pago nesta forma' : 'Pago'}</th><th>A receber</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="finance-empty">Nenhum pedido ou venda rápida encontrado.</td></tr>'}</tbody></table></div>
         <div class="finance-pagination"><button type="button" class="mini-btn" data-finance-page="${result.pagina - 1}" ${result.pagina <= 1 ? 'disabled' : ''}>Anterior</button><span>Página ${result.pagina} de ${result.total_paginas}</span><button type="button" class="mini-btn" data-finance-page="${result.pagina + 1}" ${result.pagina >= result.total_paginas ? 'disabled' : ''}>Próxima</button></div>
       </section>
@@ -195,10 +195,10 @@
       } while (next <= totalPages);
       const header = expenseMode
         ? ['Data da saída', 'Tópico', 'Descrição', 'Quem lançou', 'Valor (R$)']
-        : ['Tipo', 'Número', 'Data do pedido/venda', 'Cliente', 'Descrição', 'Atendimento', 'Situação', 'Formas de pagamento', 'Total (R$)', 'Pago na forma filtrada (R$)', 'Saldo (R$)'];
+        : ['Tipo', 'Número', 'Data do pedido/venda', 'Datas dos pagamentos no período', 'Cliente', 'Descrição', 'Atendimento', 'Situação', 'Formas de pagamento', 'Total (R$)', 'Pago no período (R$)', 'Saldo (R$)'];
       const line = expenseMode
         ? item => [dateBR(item.data_saida), item.categoria, item.descricao, item.usuario_nome, Number(item.valor).toFixed(2).replace('.', ',')].map(csvCell).join(';')
-        : item => [item.tipo === 'pedido' ? 'Pedido' : 'Venda rápida', item.numero, dateBR(item.data), item.cliente, item.descricao, item.atendimento, item.situacao, item.formas.join(', '), item.total.toFixed(2).replace('.', ','), item.recebido_filtro.toFixed(2).replace('.', ','), item.saldo.toFixed(2).replace('.', ',')].map(csvCell).join(';');
+        : item => [item.tipo === 'pedido' ? 'Pedido' : 'Venda rápida', item.numero, dateBR(item.data), [...new Set(item.pagamentos_periodo.map(payment => dateBR(payment.data)))].join(', '), item.cliente, item.descricao, item.atendimento, item.situacao, item.formas.join(', '), item.total.toFixed(2).replace('.', ','), item.recebido_filtro.toFixed(2).replace('.', ','), item.saldo.toFixed(2).replace('.', ',')].map(csvCell).join(';');
       const csv = '\uFEFF' + [header.map(csvCell).join(';'), ...rows.map(line)].join('\r\n');
       const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
       const link = document.createElement('a');
@@ -258,7 +258,7 @@
         <label data-finance-expense-field hidden>Tópico da saída<select name="categoria"><option value="">Todos os tópicos</option>${categoryOptions}</select></label>
         <div class="finance-filter-actions"><button class="btn btn-primary" type="submit">Aplicar filtros</button><button class="mini-btn" type="button" id="financeClear">Limpar</button></div>
       </form><div class="finance-shortcuts"><span>Período:</span><button type="button" class="mini-btn" data-finance-days="1">Hoje</button><button type="button" class="mini-btn" data-finance-days="7">7 dias</button><button type="button" class="mini-btn" data-finance-days="30">30 dias</button><button type="button" class="mini-btn" data-finance-days="0">Todas as datas</button></div>
-      <p class="finance-note">Pedidos e vendas usam a data do lançamento; saídas usam a data da saída. O valor recebido considera os pagamentos dos lançamentos encontrados.</p></section>
+      <p class="finance-note">Pedidos e vendas usam a data da venda; recebido usa a data de cada pagamento, mesmo quando o pedido é antigo. Saídas usam a data da saída. Pagamentos antigos sem data individual usam a data original do pedido.</p></section>
       <div id="financeExportError" class="finance-export-error" role="alert" aria-live="polite"></div>
       <div id="financeResults" aria-live="polite"></div>`;
     const filter = view.querySelector('#financeFilters');

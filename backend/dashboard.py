@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from .database import database_connection
 from .errors import ValidationError
+from .payment_dates import document_payments, in_period, local_today, payment_date, payment_maps
 
 
 PERSISTENT_STATUSES = (
@@ -41,9 +42,9 @@ class DashboardService:
         status_filter = query.get("status", [""])[0].strip()
         inicio = query.get("inicio", [""])[0]
         fim = query.get("fim", [""])[0]
-        today = date.today().isoformat()
+        today = local_today()
         if not inicio and not fim:
-            inicio = (date.today() - timedelta(days=6)).isoformat()
+            inicio = (date.fromisoformat(today) - timedelta(days=6)).isoformat()
             fim = today
         scope_where, scope_args = [], []
         for field, value in (("loja_id", loja), ("vendedor_id", vendedor)):
@@ -62,6 +63,12 @@ class DashboardService:
             where.append("data_pedido <= ?")
             args.append(fim)
         sql_where = " WHERE " + " AND ".join(where) if where else ""
+        receipt_where = list(scope_where)
+        receipt_args = list(scope_args)
+        if status_filter:
+            receipt_where.append("status = ?")
+            receipt_args.append(status_filter)
+        receipt_sql_where = " WHERE " + " AND ".join(receipt_where) if receipt_where else ""
 
         quick_scope_where, quick_scope_args = ["cancelado_em IS NULL"], []
         if loja:
@@ -93,6 +100,12 @@ class DashboardService:
                 "WHERE pedido_id = pedidos.id AND acao = 'criação do pedido' LIMIT 1) "
                 "AS criador_historico FROM pedidos" + sql_where + " ORDER BY criado_em DESC", args
             ).fetchall()
+            receipt_order_rows = connection.execute(
+                "SELECT pedidos.*, (SELECT usuario_id FROM historico_pedidos "
+                "WHERE pedido_id = pedidos.id AND acao = 'criação do pedido' LIMIT 1) "
+                "AS criador_historico FROM pedidos" + receipt_sql_where, receipt_args,
+            ).fetchall()
+            order_payments, quick_payments = payment_maps(connection)
             persistent_where = [*scope_where, "status IN (" + ", ".join("?" for _ in PERSISTENT_STATUSES) + ")"]
             persistent_rows = connection.execute(
                 "SELECT status, COUNT(*) AS total FROM pedidos WHERE " + " AND ".join(persistent_where)
@@ -115,26 +128,18 @@ class DashboardService:
                 quick_args,
             ).fetchall()
             quick_summary = connection.execute(
-                "SELECT COALESCE(SUM(valor_vendido), 0) AS vendido, COALESCE(SUM(valor_pago), 0) AS pago "
+                "SELECT COALESCE(SUM(valor_vendido), 0) AS vendido "
                 "FROM vendas_rapidas" + quick_sql_where,
                 quick_args,
             ).fetchone()
+            all_quick_sales = connection.execute(
+                "SELECT * FROM vendas_rapidas" + quick_scope_sql_where, quick_scope_args,
+            ).fetchall()
             pending_quick_sales = connection.execute(
                 "SELECT COALESCE(SUM(CASE WHEN valor_vendido > valor_pago "
                 "THEN valor_vendido - valor_pago ELSE 0 END), 0) AS total "
                 "FROM vendas_rapidas" + quick_scope_sql_where, quick_scope_args,
             ).fetchone()
-            quick_by_day = connection.execute(
-                "SELECT data_venda, COALESCE(SUM(valor_pago), 0) AS total FROM vendas_rapidas"
-                + quick_sql_where + " GROUP BY data_venda",
-                quick_args,
-            ).fetchall()
-            quick_by_seller = connection.execute(
-                "SELECT vendedor_id, usuario_id, vendedor, COALESCE(SUM(valor_pago), 0) AS total "
-                "FROM vendas_rapidas" + quick_sql_where
-                + " GROUP BY vendedor_id, usuario_id, vendedor",
-                quick_args,
-            ).fetchall()
             users = [dict(row) for row in connection.execute("SELECT id, nome, login FROM usuarios")]
 
         result = self._empty_result()
@@ -183,8 +188,26 @@ class DashboardService:
 
         for row in rows:
             order = dict(row)
-            self._add_order(result, status_count, product_count, sales_by_day, order, today)
-            add_seller(order["valor_pago"], order.get("vendedor_id"),
+            self._add_order(result, status_count, product_count, order)
+
+        for row in receipt_order_rows:
+            order = dict(row)
+            if order.get("status") == "Cancelado" or order.get("cancelado_em"):
+                continue
+            payments = list(order_payments[order["id"]])
+            recorded = sum(payment["valor"] for payment in payments)
+            if self._number(order["valor_pago"]) > recorded + 0.005:
+                payments.append({"valor": self._number(order["valor_pago"]) - recorded,
+                                 "data": payment_date(order["criado_em"], order["data_pedido"])})
+            amount = 0
+            for payment in payments:
+                if in_period(payment["data"], inicio, fim):
+                    amount += payment["valor"]
+                    sales_by_day[payment["data"]] += payment["valor"]
+                    if payment["data"] == today:
+                        result["vendas_dia"] += payment["valor"]
+            result["recebido_mes"] += amount
+            add_seller(amount, order.get("vendedor_id"),
                        order.get("criado_por") or order.get("criador_historico"))
 
         for row in legacy_rows:
@@ -217,6 +240,18 @@ class DashboardService:
             document_status = str(document.get("status") or "")
             if document_status in PERSISTENT_STATUSES:
                 persistent_counts[document_status] += 1
+            if (not status_filter or document_status == status_filter) and document_status != "Cancelado":
+                amount = 0
+                for payment in document_payments(document):
+                    if in_period(payment["data"], inicio, fim):
+                        amount += payment["valor"]
+                        sales_by_day[payment["data"]] += payment["valor"]
+                        if payment["data"] == today:
+                            result["vendas_dia"] += payment["valor"]
+                result["recebido_mes"] += amount
+                creator = document.get("criadoPor") or {}
+                add_seller(amount, (document.get("cliente") or {}).get("vendedor")
+                           or creator.get("id") or creator.get("nome"))
             if (inicio and document_date < inicio) or (fim and document_date > fim):
                 continue
             if status_filter and document_status != status_filter:
@@ -232,22 +267,30 @@ class DashboardService:
                 "cliente_nome": (document.get("cliente") or {}).get("nome", "Consumidor final"),
                 "itens": document.get("items") or [],
             }
-            self._add_order(result, status_count, product_count, sales_by_day, order, today)
-            creator = document.get("criadoPor") or {}
-            add_seller(order["valor_pago"], (document.get("cliente") or {}).get("vendedor")
-                       or creator.get("id") or creator.get("nome"))
+            self._add_order(result, status_count, product_count, order)
 
         result["vendas_rapidas"] = [dict(row) for row in quick_sales]
         result["vendas_rapidas_total"] = self._number(quick_summary["vendido"])
-        result["vendas_rapidas_recebido"] = self._number(quick_summary["pago"])
+        for row in all_quick_sales:
+            sale = dict(row)
+            payments = list(quick_payments[sale["id"]])
+            recorded = sum(payment["valor"] for payment in payments)
+            if self._number(sale["valor_pago"]) > recorded + 0.005:
+                payments.append({"valor": self._number(sale["valor_pago"]) - recorded,
+                                 "data": payment_date(sale["criado_em"], sale["data_venda"])})
+            amount = 0
+            for payment in payments:
+                if in_period(payment["data"], inicio, fim):
+                    amount += payment["valor"]
+                    sales_by_day[payment["data"]] += payment["valor"]
+                    if payment["data"] == today:
+                        result["vendas_dia"] += payment["valor"]
+            result["vendas_rapidas_recebido"] += amount
+            add_seller(amount, sale["vendedor_id"] or sale["vendedor"], sale["usuario_id"])
         result["valor_pedidos_total"] = result["vendas_mes"]
         result["saldo_total"] = result["valor_pedidos_total"] + result["vendas_rapidas_total"]
         result["pago_total"] = result["recebido_mes"] + result["vendas_rapidas_recebido"]
         result["total_vendido"] = result["pago_total"]
-        for row in quick_by_day:
-            sales_by_day[str(row["data_venda"])] += self._number(row["total"])
-        for row in quick_by_seller:
-            add_seller(row["total"], row["vendedor_id"] or row["vendedor"], row["usuario_id"])
 
         result["por_status"] = [
             {"status": status, "total": total} for status, total in sorted(status_count.items())
@@ -286,12 +329,10 @@ class DashboardService:
             "saidas_hoje": 0.0,
         }
 
-    def _add_order(self, result, status_count, product_count, sales_by_day, order, today):
+    def _add_order(self, result, status_count, product_count, order):
         status = str(order.get("status") or "Sem status")
         total = self._number(order.get("total"))
         saldo = self._number(order.get("saldo"))
-        paid = self._number(order.get("valor_pago"))
-        day = str(order.get("data_pedido") or "")
         result["pedidos_total"] += 1
         status_count[status] += 1
         if status not in {"Entregue", "Entregue", "Cancelado"}:
@@ -301,15 +342,9 @@ class DashboardService:
         if status in {"Disponível para Retirada", "Pronto"}:
             result["prontos"] += 1
         deadline = str(order.get("prazo_entrega") or "")
-        if day == today:
-            result["vendas_dia"] += paid
-        # Os indicadores de pedidos e pagamentos seguem o período solicitado.
-        # Valores a receber são somados separadamente em todas as datas.
+        # Pedidos seguem a data da venda; pagamentos são somados pelos lançamentos.
         result["vendas_mes"] += total
-        result["recebido_mes"] += paid
         result["saldo_a_receber"] += saldo
-        if day:
-            sales_by_day[day] += paid
         for item in order.get("itens", []):
             description = str(item.get("descricao") or item.get("desc") or "").strip()
             if description:

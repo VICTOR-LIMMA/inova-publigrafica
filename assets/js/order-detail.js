@@ -8,6 +8,9 @@
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const dateBR = value => value ? String(value).split('-').reverse().join('/') : 'Não informado';
+  const paymentDate = (payment, orderDate) => payment.registradoEm
+    ? new Date(payment.registradoEm).toLocaleDateString('pt-BR', {timeZone: 'America/Sao_Paulo'})
+    : `${dateBR(orderDate)} (histórico)`;
   const optionList = (options, selected) => options.map(option => `<option${option === selected ? ' selected' : ''}>${escapeHtml(option)}</option>`).join('');
 
   function toast(message) {
@@ -58,7 +61,7 @@
   function paymentList(documento) {
     const payments = Array.isArray(documento.pagamentos) ? documento.pagamentos : [];
     return payments.length
-      ? `<div class="order-detail-payments">${payments.map(payment => `<div class="order-detail-payment-row"><span>${escapeHtml(payment.forma || 'Outro')}</span><strong>${money(payment.valor)}</strong></div>`).join('')}</div>`
+      ? `<div class="order-detail-payments">${payments.map(payment => `<div class="order-detail-payment-row"><span>${escapeHtml(payment.forma || 'Outro')} · ${escapeHtml(paymentDate(payment, documento.data))}</span><strong>${money(payment.valor)}</strong></div>`).join('')}</div>`
       : '<p class="order-detail-save-note">Nenhum pagamento registrado.</p>';
   }
 

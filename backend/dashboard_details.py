@@ -8,6 +8,7 @@ from datetime import date
 
 from .database import database_connection
 from .errors import ValidationError
+from .payment_dates import document_payments, in_period as payment_in_period, payment_date, payment_maps
 
 
 FINAL_STATUSES = {"Entregue", "Entregue", "Cancelado"}
@@ -68,12 +69,13 @@ class DashboardDetailsService:
                  ORDER BY data_venda DESC, criado_em DESC
                 """
             ).fetchall()
+            order_payments, quick_payments = payment_maps(connection)
 
-        orders = [self._structured_order(dict(row)) for row in rows]
+        orders = [self._structured_order(dict(row), order_payments[row["id"]]) for row in rows]
         legacy_documents = [self._legacy_document(row) for row in documents]
         orders.extend(item for item in legacy_documents if item and item["tipo"] == "Pedido")
         budgets = [item for item in legacy_documents if item and item["tipo"] == "Orçamento"]
-        quick = [self._quick_sale(dict(row)) for row in quick_sales]
+        quick = [self._quick_sale(dict(row), quick_payments[row["id"]]) for row in quick_sales]
         orders = [item for item in orders if item]
 
         status_filter = str(query.get("status", [""])[0] or "").strip()
@@ -118,8 +120,14 @@ class DashboardDetailsService:
         elif detail_type == "vendas":
             items = [item for item in orders if in_period(item)]
         elif detail_type == "recebido":
-            items = [item for item in orders if in_period(item) and item["valor_pago"] > 0]
-            items.extend(item for item in quick if in_period(item) and item["valor_pago"] > 0)
+            items = []
+            for item in orders + quick:
+                if item["status"] == "Cancelado":
+                    continue
+                payments = [payment for payment in item["pagamentos"] if payment_in_period(payment["data"], start, end)]
+                if payments:
+                    items.append({**item, "valor_pago": round(sum(payment["valor"] for payment in payments), 2),
+                                  "datas_pagamento": sorted(set(payment["data"] for payment in payments))})
         elif detail_type == "receber":
             loja = str(query.get("loja", [""])[0] or "")
             vendedor = str(query.get("vendedor", [""])[0] or "")
@@ -140,7 +148,9 @@ class DashboardDetailsService:
         else:  # saldo_total
             items = [item for item in orders if in_period(item)] + [item for item in quick if in_period(item)]
 
-        if detail_type == "orcamentos":
+        if detail_type == "recebido":
+            items.sort(key=lambda item: (item["datas_pagamento"][-1], str(item.get("numero") or "")), reverse=True)
+        elif detail_type == "orcamentos":
             items.sort(key=lambda item: (item["data"], str(item.get("numero") or "")), reverse=True)
         else:
             items.sort(key=lambda item: (item.get("prazo_entrega") or "9999-12-31", item["data"], str(item.get("numero") or "")))
@@ -174,9 +184,14 @@ class DashboardDetailsService:
         except (TypeError, ValueError):
             return 0.0
 
-    def _structured_order(self, row):
+    def _structured_order(self, row, payments):
         total = self._number(row.get("total"))
         paid = self._number(row.get("valor_pago"))
+        payments = list(payments)
+        recorded = sum(payment["valor"] for payment in payments)
+        if paid > recorded + 0.005:
+            payments.append({"valor": paid - recorded,
+                             "data": payment_date(row.get("criado_em"), row.get("data_pedido"))})
         return {
             "id": row["id"], "origem": "pedido_estruturado", "numero": row["numero"],
             "data": str(row.get("data_pedido") or ""), "prazo_entrega": str(row.get("prazo_entrega") or ""),
@@ -184,6 +199,7 @@ class DashboardDetailsService:
             "descricao": "Pedido registrado", "total": total, "valor_pago": paid,
             "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"),
             "vendedor_id": row.get("vendedor_id"), "loja_id": row.get("loja_id"),
+            "pagamentos": payments,
         }
 
     def _legacy_document(self, row):
@@ -209,15 +225,21 @@ class DashboardDetailsService:
             "cliente": (document.get("cliente") or {}).get("nome") or "Consumidor final",
             "descricao": ", ".join(item for item in descriptions if item) or "Documento sem itens",
             "total": total, "valor_pago": paid, "saldo": max(0, self._number(remaining)),
-            "criador_id": creator.get("id"),
+            "criador_id": creator.get("id"), "pagamentos": document_payments(document),
         }
 
-    def _quick_sale(self, row):
+    def _quick_sale(self, row, payments):
         total, paid = self._number(row.get("valor_vendido")), self._number(row.get("valor_pago"))
+        payments = list(payments)
+        recorded = sum(payment["valor"] for payment in payments)
+        if paid > recorded + 0.005:
+            payments.append({"valor": paid - recorded,
+                             "data": payment_date(row.get("criado_em"), row.get("data_venda"))})
         return {
             "id": row["id"], "origem": "venda_rapida", "numero": "—", "data": str(row.get("data_venda") or ""),
             "prazo_entrega": "", "status": "Venda rápida", "cliente": row.get("cliente_nome") or "Cliente Balcão",
             "descricao": row.get("descricao") or "Venda rápida", "total": total, "valor_pago": paid,
             "saldo": max(0, round(total - paid, 2)), "criador_id": row.get("usuario_id"),
             "loja": row.get("loja") or "", "vendedor_id": row.get("vendedor_id"),
+            "pagamentos": payments,
         }

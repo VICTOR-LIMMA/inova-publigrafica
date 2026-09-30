@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from uuid import uuid4
 
 from .database import database_connection
 from .errors import ValidationError
+from .payment_dates import local_today, payment_date
 
 
 PAYMENT_METHODS = {"PIX", "Dinheiro", "Cartão de débito", "Cartão de crédito", "Transferência", "Boleto", "Link de pagamento", "Outro"}
@@ -52,7 +54,7 @@ class QuickSaleService:
                 "cliente_nome": client, "cliente_id": client_id,
                 "loja": store, "usuario_id": user["id"],
                 "data_venda": self._date(payload.get("data_venda")),
-                "criado_em": datetime.now().isoformat(timespec="seconds"),
+                "criado_em": datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(timespec="seconds"),
             }
             connection.execute(
                 """INSERT INTO vendas_rapidas
@@ -79,7 +81,7 @@ class QuickSaleService:
             rows = connection.execute(
                 "SELECT * FROM vendas_rapidas_pagamentos WHERE venda_rapida_id = ? ORDER BY criado_em DESC", (sale_id,)
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [{**dict(row), "data_pagamento": payment_date(row["criado_em"])} for row in rows]
 
     def add_payment(self, sale_id, payload, user):
         if not isinstance(payload, dict):
@@ -108,7 +110,7 @@ class QuickSaleService:
                 raise ValidationError("Pagamento não encontrado.")
             if payment["cancelado_em"]:
                 raise ValidationError("Este pagamento já foi cancelado.")
-            now = datetime.now().isoformat(timespec="seconds")
+            now = datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(timespec="seconds")
             connection.execute(
                 "UPDATE vendas_rapidas_pagamentos SET cancelado_em = ?, motivo_cancelamento = ? WHERE id = ?",
                 (now, reason, payment_id),
@@ -127,7 +129,7 @@ class QuickSaleService:
                 raise ValidationError("Venda rápida não encontrada.")
             if sale["cancelado_em"]:
                 raise ValidationError("Esta venda rápida já foi cancelada.")
-            now = datetime.now().isoformat(timespec="seconds")
+            now = datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(timespec="seconds")
             connection.execute(
                 """UPDATE vendas_rapidas
                 SET cancelado_em = ?, motivo_cancelamento = ?, cancelado_por = ? WHERE id = ?""",
@@ -173,7 +175,8 @@ class QuickSaleService:
             """INSERT INTO vendas_rapidas_pagamentos
             (id,venda_rapida_id,valor,forma_pagamento,recebido_por,criado_em)
             VALUES (?,?,?,?,?,?)""",
-            (str(uuid4()), sale_id, value, method, user_id, datetime.now().isoformat(timespec="seconds")),
+            (str(uuid4()), sale_id, value, method, user_id,
+             datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(timespec="seconds")),
         )
 
     @staticmethod
@@ -195,7 +198,7 @@ class QuickSaleService:
 
     @staticmethod
     def _date(value):
-        value = str(value or date.today().isoformat())
+        value = str(value or local_today())
         try:
             date.fromisoformat(value)
         except ValueError as error:

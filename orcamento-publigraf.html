@@ -577,7 +577,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/premium.css">
-<link rel="stylesheet" href="assets/css/requested-changes.css?v=20260930-2">
+<link rel="stylesheet" href="assets/css/requested-changes.css?v=20260930-4">
 <link rel="stylesheet" href="assets/css/financeiro.css?v=20260930-3">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -1537,7 +1537,7 @@
     const isOrder = doc.tipo === 'Pedido';
     const payments = Array.isArray(doc.pagamentos) ? doc.pagamentos : [];
     const paymentRows = payments.length
-      ? payments.map(payment=>`<div class="print-payment-row"><span>${escapeHtml(payment.forma || 'Outro')}</span><strong>${fmt(payment.valor)}</strong></div>`).join('')
+      ? payments.map(payment=>`<div class="print-payment-row"><span>${escapeHtml(payment.forma || 'Outro')} · ${payment.registradoEm ? new Date(payment.registradoEm).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}) : `${formatDateBR(doc.data)} (histórico)`}</span><strong>${fmt(payment.valor)}</strong></div>`).join('')
       : '<div class="print-payment-row"><span>Nenhum pagamento registrado</span><strong>R$ 0,00</strong></div>';
     const itemRows = doc.items.map((item,index)=>{
       const quantity = Number(item.qtd)||0;
@@ -1765,7 +1765,32 @@
     addItem(); document.getElementById('addOrderItem').onclick=()=>addItem(); form.oninput=()=>{calc();form.elements.forma_pagamento.required=Number(form.elements.valor_pago.value)>0};
     document.getElementById('quickClient').onclick=()=>document.querySelector('[data-tab="clientes"]').click();
     form.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));if(Number(d.valor_pago)>0&&!d.forma_pagamento){form.elements.forma_pagamento.required=true;form.elements.forma_pagamento.reportValidity();return}d.data_pedido=todayISO();d.itens=[...body.children].map(r=>Object.fromEntries([...r.querySelectorAll('input,select')].map(x=>[x.name,x.value])));try{const saved=await api('/api/pedidos',{method:'POST',body:JSON.stringify(d)});showToast(`Pedido Nº ${saved.numero} salvo`);await loadOrders()}catch(error){showToast(error.message||'Não foi possível salvar o pedido.')} };
-    async function loadOrders(){const data=await api('/api/pedidos?busca='+encodeURIComponent(document.getElementById('orderSearch').value)+'&por_pagina=20');document.getElementById('orderList').innerHTML=data.dados.length?data.dados.map(o=>`<div class="catalog-item"><div><strong>Pedido Nº ${o.numero} · ${escapeHtml(o.status)}</strong><small>${escapeHtml(o.cliente_nome||'Consumidor final')} · ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</small></div><div class="catalog-actions"><button class="mini-btn" data-print="${o.id}">Imprimir</button><button class="mini-btn" data-copy="${o.id}">Duplicar</button></div></div>`).join(''):'<div class="history-empty">Nenhum pedido vendido.</div>';document.getElementById('orderList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.print||b.dataset.copy;if(b.dataset.copy){await api(`/api/pedidos/${id}/duplicar`,{method:'POST',body:'{}'});return loadOrders()}const o=await api(`/api/pedidos/${id}`);const w=window.open('','_blank');w.document.write(`<h1>Pedido Nº ${o.numero}</h1><p>${o.cliente_nome||''}</p><p>Status: ${o.status}</p><table border="1"><tr><th>Descrição</th><th>Qtd</th><th>Total</th></tr>${o.itens.map(i=>`<tr><td>${escapeHtml(i.descricao)}</td><td>${i.quantidade}</td><td>${fmt(i.valor_total)}</td></tr>`).join('')}</table><h2>Total ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</h2>`);w.print()};};
+    async function loadOrders(){
+      const list=document.getElementById('orderList');
+      const data=await api('/api/pedidos?busca='+encodeURIComponent(document.getElementById('orderSearch').value)+'&por_pagina=20');
+      list.innerHTML=data.dados.length?data.dados.map(o=>`<div class="catalog-item"><div><strong>Pedido Nº ${escapeHtml(o.numero)} · ${escapeHtml(o.status)}</strong><small>${escapeHtml(o.cliente_nome||'Consumidor final')} · ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</small></div><div class="catalog-actions"><button class="mini-btn" data-payments="${o.id}">Pagamentos</button><button class="mini-btn" data-print="${o.id}">Imprimir</button><button class="mini-btn" data-copy="${o.id}">Duplicar</button></div></div>`).join(''):'<div class="history-empty">Nenhum pedido vendido.</div>';
+      list.onclick=async event=>{
+        const button=event.target.closest('button');if(!button)return;
+        const id=button.dataset.payments||button.dataset.print||button.dataset.copy;
+        try{
+          if(button.dataset.copy){await api(`/api/pedidos/${id}/duplicar`,{method:'POST',body:'{}'});return loadOrders()}
+          const order=await api(`/api/pedidos/${id}`);
+          const payments=order.pagamentos.filter(payment=>!payment.cancelado_em);
+          const rows=payments.length?payments.map(payment=>`<div class="payment-item"><span>${escapeHtml(payment.forma_pagamento)} · ${formatDateBR(payment.data_pagamento)}</span><strong>${fmt(payment.valor)}</strong></div>`).join(''):
+            Number(order.valor_pago)>0?`<div class="payment-item"><span>${escapeHtml(order.forma_pagamento||'Outro')} · ${new Date(order.criado_em).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})} (histórico)</span><strong>${fmt(order.valor_pago)}</strong></div>`:
+            '<p>Nenhum pagamento registrado.</p>';
+          if(button.dataset.payments){
+            let panel=document.getElementById('orderPaymentHistory');
+            if(!panel){panel=document.createElement('section');panel.id='orderPaymentHistory';panel.className='catalog-card';list.after(panel)}
+            panel.innerHTML=`<h2>Pagamentos do pedido Nº ${escapeHtml(order.numero)}</h2><div class="payment-list">${rows}</div><p>Saldo a receber: <strong>${fmt(order.saldo)}</strong></p>`;
+            panel.scrollIntoView({block:'nearest'});return;
+          }
+          const popup=window.open('','_blank');if(!popup)return;
+          popup.document.write(`<h1>Pedido Nº ${escapeHtml(order.numero)}</h1><p>${escapeHtml(order.cliente_nome||'')}</p><p>Status: ${escapeHtml(order.status)}</p><table border="1"><tr><th>Descrição</th><th>Qtd</th><th>Total</th></tr>${order.itens.map(item=>`<tr><td>${escapeHtml(item.descricao)}</td><td>${item.quantidade}</td><td>${fmt(item.valor_total)}</td></tr>`).join('')}</table><h2>Total ${fmt(order.total)} · Saldo ${fmt(order.saldo)}</h2><h3>Pagamentos</h3>${rows}`);
+          popup.print();
+        }catch(error){showToast(error.message||'Não foi possível abrir o pedido.')}
+      };
+    }
     document.getElementById('orderSearch').onchange=loadOrders; await loadOrders();
   }
 
@@ -1804,7 +1829,7 @@
 })();
 </script>
 
-<script src="assets/js/requested-dashboard.js?v=20260930-4"></script>
+<script src="assets/js/requested-dashboard.js?v=20260930-5"></script>
 <script src="assets/js/app.js?v=20260928-3"></script>
 <script src="assets/js/navigation.js"></script>
 <script src="assets/js/document-summary.js"></script>
@@ -1815,20 +1840,21 @@
 <script src="assets/js/production-documents.js"></script>
 <script src="assets/js/page-state.js"></script>
 <script src="assets/js/users.js"></script>
-<script src="assets/js/financeiro.js?v=20260930-3"></script>
+<script src="assets/js/financeiro.js?v=20260930-4"></script>
 <script src="assets/js/admin-delete.js"></script>
 <script src="assets/js/order-control-info.js"></script>
 <script src="assets/js/vendor-document-lock.js?v=20260929-1"></script>
-<script src="assets/js/payment-entries.js?v=20260930-1"></script>
-<script src="assets/js/quick-sales.js?v=20260930-1"></script>
+<script src="assets/js/payment-entries.js?v=20260930-2"></script>
+<script src="assets/js/quick-sales.js?v=20260930-2"></script>
 <script src="assets/js/quick-sales-dashboard.js"></script>
 <script src="assets/js/product-autocomplete.js?v=20260928-2"></script>
 <script src="assets/js/document-pages.js"></script>
 <script src="assets/js/dashboard-goal.js?v=20260929-1"></script>
-<script src="assets/js/dashboard-drilldown.js?v=20260930-1"></script>
+<script src="assets/js/dashboard-drilldown.js?v=20260930-2"></script>
 <script src="assets/js/delivery-agenda.js?v=20260928-3"></script>
 <script src="assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="assets/js/order-detail.js?v=20260930-1"></script>
+<script src="assets/js/order-detail.js?v=20260930-2"></script>
+<script src="assets/js/numeric-inputs.js?v=20260930-1"></script>
 <script src="assets/js/product-import.js?v=20260929-2"></script>
 </body>
 </html>

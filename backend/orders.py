@@ -10,6 +10,7 @@ from .errors import ValidationError
 from .pricing import square_meter_line_total
 from .quick_sales import PAYMENT_METHODS
 from .payments import FORMS
+from .payment_dates import local_today, payment_date
 
 STATUSES={"Aguardando aprovação","Aprovado","Aguardando pagamento","Enviar para produção","Aguardando Liberação de Produção","Produção","Aguardando acabamento","Pronto","Entregue","Cancelado"}
 class OrderService:
@@ -31,6 +32,7 @@ class OrderService:
    row=c.execute('SELECT pedidos.*,clientes.nome cliente_nome FROM pedidos LEFT JOIN clientes ON clientes.id=pedidos.cliente_id WHERE pedidos.id=?',(id,)).fetchone()
    if not row: raise ValidationError('Pedido não encontrado.')
    d=dict(row); d['itens']=[dict(x) for x in c.execute('SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY ordem',(id,))]; d['alteracoes']=[dict(x) for x in c.execute('SELECT * FROM pedido_alteracoes WHERE pedido_id=? ORDER BY criado_em DESC',(id,))]; d['historico']=[dict(x) for x in c.execute('SELECT historico_pedidos.*,usuarios.nome usuario_nome FROM historico_pedidos LEFT JOIN usuarios ON usuarios.id=historico_pedidos.usuario_id WHERE pedido_id=? ORDER BY criado_em DESC',(id,))]
+   d['pagamentos']=[dict(x) for x in c.execute('SELECT * FROM pagamentos WHERE pedido_id=? ORDER BY data_pagamento, criado_em',(id,))]
   return d
  def save(self,data:Any,id:str|None=None,usuario_id:str|None=None):
   values,items=self._prepare(data,id); now=self._now(); new=id is None; id=id or str(uuid4())
@@ -44,6 +46,8 @@ class OrderService:
     old=c.execute('SELECT * FROM pedidos WHERE id=?',(id,)).fetchone()
     if not old: raise ValidationError('Pedido não encontrado.')
     if old['status']=='Entregue': raise ValidationError('Pedido entregue não pode ser alterado.')
+    if values['valor_pago'] + 0.005 < float(old['valor_pago']):
+     raise ValidationError('Pagamentos já registrados não podem ser reduzidos. Use o cancelamento do pagamento.')
     values['numero']=old['numero']; values['criado_em']=None
    values['vendedor_id']=usuario_id if new else old['vendedor_id']
    values['criado_por']=usuario_id if new else old['criado_por']
@@ -52,6 +56,16 @@ class OrderService:
    if new: c.execute('INSERT INTO pedidos (id,criado_em,'+','.join(cols)+') VALUES ('+','.join('?' for _ in range(len(cols)+2))+')',(id,now,*[values[x] for x in cols]))
    else: c.execute('UPDATE pedidos SET '+','.join(x+'=?' for x in cols)+' WHERE id=?',(*[values[x] for x in cols],id)); c.execute('DELETE FROM pedido_itens WHERE pedido_id=?',(id,))
    for i,item in enumerate(items): c.execute('INSERT INTO pedido_itens (id,pedido_id,produto_id,descricao,quantidade,unidade,largura,altura,area,valor_unitario,valor_total,acabamento,observacoes,ordem,preco_minimo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(str(uuid4()),id,item['produto_id'],item['descricao'],item['quantidade'],item['unidade'],item['largura'],item['altura'],item['area'],item['valor_unitario'],item['valor_total'],item['acabamento'],item['observacoes'],i,item['preco_minimo']))
+   if not new:
+    recorded=c.execute('SELECT COALESCE(SUM(valor),0) FROM pagamentos WHERE pedido_id=? AND cancelado_em IS NULL',(id,)).fetchone()[0]
+    if float(old['valor_pago']) > float(recorded) + 0.005:
+     c.execute('INSERT INTO pagamentos (id,pedido_id,data_pagamento,valor,forma_pagamento,quantidade_parcelas,recebido_por,criado_em) VALUES (?,?,?,?,?,?,?,?)',
+               (str(uuid4()),id,payment_date(old['criado_em'],old['data_pedido']),float(old['valor_pago'])-float(recorded),old['forma_pagamento'] or 'outro',1,old['criado_por'],old['criado_em']))
+   baseline=float(old['valor_pago']) if not new else 0
+   increment=values['valor_pago']-baseline
+   if increment>0.005:
+    c.execute('INSERT INTO pagamentos (id,pedido_id,data_pagamento,valor,forma_pagamento,quantidade_parcelas,recebido_por,criado_em) VALUES (?,?,?,?,?,?,?,?)',
+              (str(uuid4()),id,local_today(),increment,values['forma_pagamento'],1,usuario_id,now))
    c.execute('INSERT INTO pedido_alteracoes VALUES (?,?,?,?,?)',(str(uuid4()),id,'criado' if new else 'editado','Totais recalculados pelo servidor.',now))
    if new:self._history(c,id,usuario_id,'criação do pedido',None,None,values['numero'],'Pedido criado.',now)
    else:
@@ -127,7 +141,8 @@ class OrderService:
   dv=max(0,float(d.get('desconto_valor',0) or 0)); dp=max(0,min(100,float(d.get('desconto_percentual',0) or 0))); total=max(0,subtotal-dv-subtotal*dp/100); paid=max(0,float(d.get('valor_pago',0) or 0))
   payment_method=str(d.get('forma_pagamento') or '').strip()
   if paid>0 and payment_method not in PAYMENT_METHODS | FORMS: raise ValidationError('Selecione uma forma de pagamento para o valor pago.')
-  v={k:(d.get(k) or None) for k in ['cliente_id','loja_id','vendedor_id','origem_orcamento_id','prazo_entrega','data_vencimento','observacoes','criado_por']}; v['forma_pagamento']=payment_method or None; v.update({'data_pedido':str(d.get('data_pedido') or datetime.now().date()),'status':status,'subtotal':subtotal,'desconto_valor':dv,'desconto_percentual':dp,'total':total,'valor_pago':paid,'saldo':total-paid,'quantidade_parcelas':int(d.get('quantidade_parcelas') or 1),'cancelado_em':d.get('cancelado_em'),'motivo_cancelamento':d.get('motivo_cancelamento')})
+  if paid>total+0.005: raise ValidationError('O valor pago não pode ser maior que o total do pedido.')
+  v={k:(d.get(k) or None) for k in ['cliente_id','loja_id','vendedor_id','origem_orcamento_id','prazo_entrega','data_vencimento','observacoes','criado_por']}; v['forma_pagamento']=payment_method or None; v.update({'data_pedido':str(d.get('data_pedido') or local_today()),'status':status,'subtotal':subtotal,'desconto_valor':dv,'desconto_percentual':dp,'total':total,'valor_pago':paid,'saldo':total-paid,'quantidade_parcelas':int(d.get('quantidade_parcelas') or 1),'cancelado_em':d.get('cancelado_em'),'motivo_cancelamento':d.get('motivo_cancelamento')})
   return v,out
  @staticmethod
  def _now(): return datetime.now(timezone.utc).isoformat()

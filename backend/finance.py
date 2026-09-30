@@ -10,6 +10,7 @@ from datetime import date
 
 from .database import database_connection
 from .errors import ValidationError
+from .payment_dates import document_payments, in_period, payment_date, payment_maps
 
 
 PAYMENT_FORMS = (
@@ -83,26 +84,28 @@ class FinanceService:
         for item in entries:
             if kind != "todos" and kind != item["tipo"]:
                 continue
-            if (start and item["data"] < start) or (end and item["data"] > end):
-                continue
+            order_in_period = in_period(item["data"], start, end)
             if state != "todos" and state != item["situacao"]:
                 continue
             if needle and needle not in _search_text(" ".join(
                 str(item[key]) for key in ("numero", "cliente", "descricao", "atendimento")
             )):
                 continue
-            matching_payments = [payment for payment in item["pagamentos"] if not method or payment["forma"] == method]
-            if method and not matching_payments:
+            matching_payments = [payment for payment in item["pagamentos"]
+                                 if in_period(payment["data"], start, end)
+                                 and (not method or payment["forma"] == method)]
+            if (not order_in_period and not matching_payments) or (method and not matching_payments):
                 continue
             selected.append({
-                **item, "recebido_filtro": round(sum(payment["valor"] for payment in matching_payments), 2),
+                **item, "pedido_no_periodo": order_in_period,
+                "pagamentos_periodo": matching_payments,
+                "recebido_filtro": round(sum(payment["valor"] for payment in matching_payments), 2),
             })
 
         by_form = defaultdict(float)
         for item in selected:
-            for payment in item["pagamentos"]:
-                if not method or payment["forma"] == method:
-                    by_form[payment["forma"]] += payment["valor"]
+            for payment in item["pagamentos_periodo"]:
+                by_form[payment["forma"]] += payment["valor"]
         selected.sort(key=lambda item: (item["data"], item["numero"], item["id"]), reverse=True)
         total = len(selected)
         page_items = selected[(page - 1) * page_size:page * page_size]
@@ -111,8 +114,8 @@ class FinanceService:
         return {
             "resumo": {
                 "lancamentos": total,
-                "valor_pedidos": round(sum(i["total"] for i in selected if i["tipo"] == "pedido"), 2),
-                "valor_vendas_rapidas": round(sum(i["total"] for i in selected if i["tipo"] == "venda_rapida"), 2),
+                "valor_pedidos": round(sum(i["total"] for i in selected if i["tipo"] == "pedido" and i["pedido_no_periodo"]), 2),
+                "valor_vendas_rapidas": round(sum(i["total"] for i in selected if i["tipo"] == "venda_rapida" and i["pedido_no_periodo"]), 2),
                 "recebido": round(sum(i["recebido_filtro"] for i in selected), 2),
                 "a_receber_periodo": round(sum(i["saldo"] for i in selected), 2),
                 "a_receber_geral": all_pending,
@@ -129,16 +132,7 @@ class FinanceService:
         }
 
     def _entries(self, connection):
-        order_payments = defaultdict(list)
-        for row in connection.execute(
-            "SELECT pedido_id, valor, forma_pagamento FROM pagamentos WHERE cancelado_em IS NULL"
-        ):
-            order_payments[row["pedido_id"]].append({"forma": _form(row["forma_pagamento"]), "valor": _amount(row["valor"])})
-        quick_payments = defaultdict(list)
-        for row in connection.execute(
-            "SELECT venda_rapida_id, valor, forma_pagamento FROM vendas_rapidas_pagamentos WHERE cancelado_em IS NULL"
-        ):
-            quick_payments[row["venda_rapida_id"]].append({"forma": _form(row["forma_pagamento"]), "valor": _amount(row["valor"])})
+        order_payments, quick_payments = payment_maps(connection)
 
         entries = []
         for row in connection.execute(
@@ -147,9 +141,12 @@ class FinanceService:
                  LEFT JOIN usuarios ON usuarios.id = pedidos.vendedor_id
                 WHERE pedidos.status != 'Cancelado' AND pedidos.cancelado_em IS NULL"""
         ):
-            payments = order_payments[row["id"]]
-            if not payments and _amount(row["valor_pago"]) > 0:
-                payments = [{"forma": _form(row["forma_pagamento"]), "valor": _amount(row["valor_pago"])}]
+            payments = list(order_payments[row["id"]])
+            recorded = sum(payment["valor"] for payment in payments)
+            if _amount(row["valor_pago"]) > recorded + 0.005:
+                payments.append({"forma": row["forma_pagamento"],
+                                 "valor": _amount(row["valor_pago"]) - recorded,
+                                 "data": payment_date(row["criado_em"], row["data_pedido"])})
             entries.append(self._item(
                 row["id"], "pedido", row["numero"], row["data_pedido"],
                 row["cliente_nome"] or "Consumidor final", "Pedido registrado",
@@ -163,13 +160,7 @@ class FinanceService:
                 continue
             if not isinstance(document, dict) or document.get("tipo") != "Pedido" or document.get("status") == "Cancelado":
                 continue
-            payments = []
-            original_payments = document.get("pagamentos")
-            for payment in original_payments if isinstance(original_payments, list) else []:
-                if isinstance(payment, dict) and _amount(payment.get("valor")) > 0:
-                    payments.append({"forma": _form(payment.get("forma")), "valor": _amount(payment["valor"])})
-            if not payments and _amount(document.get("valorPago")) > 0:
-                payments = [{"forma": _form(document.get("formaPagamento")), "valor": _amount(document["valorPago"])}]
+            payments = document_payments(document)
             client = document.get("cliente") or {}
             if not isinstance(client, dict):
                 client = {"nome": str(client)}
@@ -188,9 +179,11 @@ class FinanceService:
             ))
 
         for row in connection.execute("SELECT * FROM vendas_rapidas WHERE cancelado_em IS NULL"):
-            payments = quick_payments[row["id"]]
-            if not payments and _amount(row["valor_pago"]) > 0:
-                payments = [{"forma": "Não informado", "valor": _amount(row["valor_pago"])}]
+            payments = list(quick_payments[row["id"]])
+            recorded = sum(payment["valor"] for payment in payments)
+            if _amount(row["valor_pago"]) > recorded + 0.005:
+                payments.append({"forma": "Não informado", "valor": _amount(row["valor_pago"]) - recorded,
+                                 "data": payment_date(row["criado_em"], row["data_venda"])})
             entries.append(self._item(
                 row["id"], "venda_rapida", "", row["data_venda"],
                 row["cliente_nome"] or "Cliente Balcão", row["descricao"],
@@ -201,6 +194,8 @@ class FinanceService:
     @staticmethod
     def _item(identifier, kind, number, order_date, client, description, seller, status, total, payments):
         gross = _amount(total)
+        payments = [{**payment, "forma": _form(payment.get("forma")), "valor": _amount(payment.get("valor"))}
+                    for payment in payments if _amount(payment.get("valor")) > 0]
         paid = round(sum(payment["valor"] for payment in payments), 2)
         balance = max(0, round(gross - paid, 2))
         state = "quitado" if balance <= 0.005 else "parcial" if paid > 0 else "pendente"

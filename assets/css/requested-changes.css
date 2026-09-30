@@ -173,3 +173,7 @@ body:not(.document-budget) #btnDuplicar { display: none; }
   #dashContent .dashboard-metrics .dashboard-finance-grid { grid-template-columns: 1fr; }
   .quick-client-actions { flex-direction: column; }
 }
+/* Campos numéricos são digitáveis, sem controles de incremento. */
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
