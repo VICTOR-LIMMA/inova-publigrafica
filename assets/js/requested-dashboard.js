@@ -47,9 +47,9 @@
         const persistentCounts = root.pendencias_gerais || {};
         const budgetCount = Number(root.orcamentos_total) || 0;
         const statusCards = [
-          root.valor_orcamentos_total === undefined
-            ? card('Orçamentos', budgetCount, 'todas as datas')
-            : card('Orçamentos', money(root.valor_orcamentos_total), `${budgetCount} ${budgetCount === 1 ? 'orçamento' : 'orçamentos'} · todas as datas`),
+          card('Orçamentos', budgetCount, root.valor_orcamentos_total === undefined
+            ? 'todas as datas'
+            : `Valores orçados: ${money(root.valor_orcamentos_total)} · todas as datas`),
           card('Pedidos', Number(root.pedidos_total) || 0),
           card('Enviar para Produção', Number(root.enviar_producao) || 0, 'todas as datas'),
           ...['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'].map(status =>
