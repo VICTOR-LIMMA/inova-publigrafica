@@ -577,7 +577,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/premium.css">
-<link rel="stylesheet" href="assets/css/requested-changes.css?v=20260930-5">
+<link rel="stylesheet" href="assets/css/requested-changes.css?v=20260930-6">
 <link rel="stylesheet" href="assets/css/financeiro.css?v=20260930-3">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -677,7 +677,7 @@
         <div class="grid2">
           <div class="field">
             <label for="cNome">Nome</label>
-            <input type="text" id="cNome" placeholder="Nome do cliente">
+            <input type="text" id="cNome" placeholder="Digite o nome do cliente">
           </div>
           <div class="field">
             <label for="cTelefone">Telefone</label>
@@ -1178,9 +1178,11 @@
     items = [];
     itemSeq = 0;
     els.nome.value = '';
+    delete els.nome.dataset.clientId;
     els.telefone.value = '';
     els.vendedor.value = window.publigrafCurrentUser?.nome || '';
     els.doc.value = '';
+    document.dispatchEvent(new Event('publigraf:client-field-changed'));
     els.descReais.value = 0;
     els.descPerc.value = 0;
     els.formaPagamento.value = '';
@@ -1227,7 +1229,8 @@
       loja: els.loja.value,
       prazoEntrega: els.prazoEntrega.value,
       criadoPor: currentCreator || window.publigrafCurrentUser || null,
-      cliente:{ nome:els.nome.value, telefone:els.telefone.value, vendedor:els.vendedor.value, doc:els.doc.value },
+      cliente:{ nome:els.nome.value, telefone:els.telefone.value, vendedor:els.vendedor.value, doc:els.doc.value,
+        ...(els.nome.dataset.clientId ? {id:els.nome.dataset.clientId} : {}) },
       items: items.map(({id,legacyTotal,...rest})=>rest),
       descReais: dR,
       descPerc: dP,
@@ -1266,9 +1269,12 @@
     els.loja.value = doc.loja || 'Loja G1';
     els.prazoEntrega.value = doc.prazoEntrega || '';
     els.nome.value = doc.cliente?.nome || '';
+    if(doc.cliente?.id) els.nome.dataset.clientId = doc.cliente.id;
+    else delete els.nome.dataset.clientId;
     els.telefone.value = doc.cliente?.telefone || '';
     els.vendedor.value = doc.cliente?.vendedor || '';
     els.doc.value = doc.cliente?.doc || '';
+    document.dispatchEvent(new Event('publigraf:client-field-changed'));
     els.descReais.value = doc.descReais || 0;
     els.descPerc.value = doc.descPerc || 0;
     els.formaPagamento.value = doc.formaPagamento || doc.pagamentos?.[0]?.forma || '';
@@ -1877,6 +1883,7 @@
 <script src="assets/js/quick-sales.js?v=20260930-2"></script>
 <script src="assets/js/quick-sales-dashboard.js"></script>
 <script src="assets/js/product-autocomplete.js?v=20260928-2"></script>
+<script src="assets/js/client-autocomplete.js?v=20260930-1"></script>
 <script src="assets/js/document-pages.js"></script>
 <script src="assets/js/dashboard-goal.js?v=20260929-1"></script>
 <script src="assets/js/dashboard-drilldown.js?v=20260930-2"></script>
