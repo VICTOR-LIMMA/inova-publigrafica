@@ -14,6 +14,7 @@ from .database import database_connection
 from .errors import ValidationError
 from .sequences import SequenceService
 from .pricing import square_meter_line_total
+from .quick_sales import PAYMENT_METHODS
 
 REJECTION_REASONS = {
     "Prazo", "Valor", "Especificação do pedido", "Demora da resposta INOVA",
@@ -101,7 +102,7 @@ class RecordService:
                 self._validate_budget_rejection(data)
                 self._apply_square_meter_pricing(connection, data, previous_document)
                 self._apply_partial_delivery_status(data)
-                self._apply_payment_state(data)
+                self._apply_payment_state(data, previous_document)
                 previous_creator = (previous_document or {}).get("criadoPor")
                 if previous_creator:
                     data["criadoPor"] = previous_creator
@@ -169,7 +170,7 @@ class RecordService:
 
             if change["status"] == "Entregue":
                 total = self._payment_number(document.get("total", 0))
-                paid = sum(payment["valor"] for payment in self._payments(document))
+                paid = sum(payment["valor"] for payment in self._payments(document, allow_legacy=True))
                 if total - paid > 0.005:
                     raise ValidationError("Não foi possível marcar como material retirado: há pagamento pendente.")
             document["status"] = change["status"]
@@ -230,7 +231,7 @@ class RecordService:
                                 "vendedor": actor["nome"]}
             self._apply_square_meter_pricing(connection, order, original)
             self._apply_partial_delivery_status(order)
-            self._apply_payment_state(order)
+            self._apply_payment_state(order, original)
             timestamp = datetime.now(timezone.utc).isoformat()
             order["atualizadoEm"] = timestamp
             payload = json.dumps(order, ensure_ascii=False)
@@ -405,8 +406,9 @@ class RecordService:
         if str(incoming.get("status", "")) not in ORDER_STATUSES:
             raise ValidationError("Status de pedido inválido.")
         total = RecordService._payment_number(previous.get("total", 0))
-        previous_payments = RecordService._payments(previous)
-        incoming_payments = RecordService._payments(incoming)
+        previous_payments = RecordService._payments(previous, allow_legacy=True)
+        legacy_unchanged = incoming.get("pagamentos") is None and incoming.get("valorPago") == previous.get("valorPago")
+        incoming_payments = RecordService._payments(incoming, allow_legacy=legacy_unchanged)
         if incoming_payments[:len(previous_payments)] != previous_payments:
             raise ValidationError("Pagamentos já registrados não podem ser alterados.")
         paid = sum(payment["valor"] for payment in incoming_payments)
@@ -459,13 +461,16 @@ class RecordService:
             raise ValidationError("Valor de pagamento inválido.") from error
 
     @staticmethod
-    def _payments(document: dict[str, Any]) -> list[dict[str, Any]]:
+    def _payments(document: dict[str, Any], allow_legacy: bool = False) -> list[dict[str, Any]]:
         raw = document.get("pagamentos")
         paid = RecordService._payment_number(document.get("valorPago", 0))
         # Mantém a compatibilidade com documentos antigos, que guardavam apenas
         # valorPago e formaPagamento, antes da lista detalhada de pagamentos.
         if raw is None or (isinstance(raw, list) and not raw and paid > 0):
-            raw = [] if paid == 0 else [{"valor": paid, "forma": document.get("formaPagamento") or "Outro"}]
+            method = str(document.get("formaPagamento") or "").strip()
+            if paid > 0 and not method and not allow_legacy:
+                raise ValidationError("Selecione uma forma de pagamento para o valor pago.")
+            raw = [] if paid == 0 else [{"valor": paid, "forma": method or "Outro"}]
         if not isinstance(raw, list):
             raise ValidationError("Pagamentos inválidos.")
         normalized = []
@@ -475,15 +480,22 @@ class RecordService:
             value = RecordService._payment_number(payment.get("valor"))
             if value <= 0:
                 raise ValidationError("O pagamento deve ser maior que zero.")
-            normalized.append({"valor": value, "forma": str(payment.get("forma") or "Outro")})
+            method = str(payment.get("forma") or "").strip()
+            if not method and not allow_legacy:
+                raise ValidationError("Selecione uma forma de pagamento para o valor pago.")
+            method = method or "Outro"
+            if method not in PAYMENT_METHODS:
+                raise ValidationError("Selecione uma forma de pagamento válida.")
+            normalized.append({"valor": value, "forma": method})
         return normalized
 
     @staticmethod
-    def _apply_payment_state(document: dict[str, Any]) -> None:
+    def _apply_payment_state(document: dict[str, Any], previous: dict[str, Any] | None = None) -> None:
         if str(document.get("tipo", "")) != "Pedido":
             return
         total = RecordService._payment_number(document.get("total", 0))
-        payments = RecordService._payments(document)
+        legacy_unchanged = previous is not None and document.get("pagamentos") is None and document.get("valorPago") == previous.get("valorPago")
+        payments = RecordService._payments(document, allow_legacy=legacy_unchanged)
         paid = sum(payment["valor"] for payment in payments)
         if paid > total:
             raise ValidationError("O valor pago não pode ser maior que o total do pedido.")

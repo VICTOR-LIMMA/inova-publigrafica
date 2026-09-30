@@ -413,7 +413,7 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(products['Cartão de visita']['preco_padrao'], 12.5)
 
     def test_pedidos_calculo_edicao_cancelamento_duplicacao_e_filtros(self):
-        payload = {"loja_id":"loja-g1","vendedor_id":"vendedor-1","data_pedido":"2026-08-03","status":"Aprovado","desconto_valor":10,"desconto_percentual":10,"valor_pago":50,"itens":[{"descricao":"Banner","quantidade":2,"unidade":"metro_quadrado","largura":2,"altura":1.5,"valor_unitario":100}]}
+        payload = {"loja_id":"loja-g1","vendedor_id":"vendedor-1","data_pedido":"2026-08-03","status":"Aprovado","desconto_valor":10,"desconto_percentual":10,"valor_pago":50,"forma_pagamento":"PIX","itens":[{"descricao":"Banner","quantidade":2,"unidade":"metro_quadrado","largura":2,"altura":1.5,"valor_unitario":100}]}
         status, created = self.request("/api/pedidos", "POST", payload)
         self.assertEqual(status, 201); self.assertEqual(created["numero"], "000001")
         self.assertEqual(created["itens"][0]["area"], 3.0); self.assertEqual(created["subtotal"], 600.0); self.assertEqual(created["total"], 530.0); self.assertEqual(created["saldo"], 480.0)
@@ -547,6 +547,7 @@ class ApiTestCase(unittest.TestCase):
         product['preco_minimo'] = 80
         self.request(f"/api/produtos/{product['id']}", 'PUT', product)
         payload['valor_pago'] = 20
+        payload['forma_pagamento'] = 'PIX'
         _, edited = self.request(f"/api/pedidos/{order['id']}", 'PUT', payload)
         self.assertEqual((edited['itens'][0]['valor_total'], edited['itens'][0]['preco_minimo'],
                           edited['total'], edited['saldo']), (138, 69, 138, 118))
@@ -581,6 +582,52 @@ class ApiTestCase(unittest.TestCase):
         self.request(f"/api/pagamentos/{payment_to_cancel['id']}/cancelar",'POST',{'motivo_cancelamento':'Correção'})
         _,detail=self.request(f"/api/pedidos/{order['id']}");self.assertEqual(detail['saldo'],70)
         _,report=self.request('/api/relatorios');self.assertGreaterEqual(report['saldo_a_receber'],70)
+
+    def test_pagamento_exige_forma_escolhida_e_zero_fica_pendente(self):
+        item = {'descricao': 'Impressão', 'quantidade': 1, 'valor_unitario': 50}
+        for method in (None, '', 'Forma inválida'):
+            payload = {'itens': [item], 'valor_pago': 10, 'forma_pagamento': method}
+            with self.subTest(tipo='pedido estruturado', forma=method), self.assertRaises(HTTPError) as error:
+                self.request('/api/pedidos', 'POST', payload)
+            self.assertEqual(error.exception.code, 400)
+        _, pending = self.request('/api/pedidos', 'POST', {'itens': [item], 'valor_pago': 0})
+        self.assertEqual((pending['numero'], pending['valor_pago'], pending['saldo'], pending['forma_pagamento']),
+                         ('000001', 0, 50, None))
+        _, paid = self.request('/api/pedidos', 'POST', {
+            'itens': [item], 'valor_pago': 10, 'forma_pagamento': 'Cartão de crédito',
+        })
+        self.assertEqual((paid['valor_pago'], paid['saldo'], paid['forma_pagamento']),
+                         (10, 40, 'Cartão de crédito'))
+
+        document = self.document('pedido-forma-obrigatoria')
+        document.pop('numero')
+        document.update({'tipo': 'Pedido', 'status': 'Arte-Final', 'total': 50,
+                         'prazoEntrega': date.today().isoformat()})
+        for payment in ({'valorPago': 10}, {'valorPago': 10, 'pagamentos': [{'valor': 10, 'forma': ''}]}):
+            with self.subTest(tipo='pedido documento', payment=payment), self.assertRaises(HTTPError) as error:
+                self.request('/api/documentos', 'POST', {**document, **payment})
+            self.assertEqual(error.exception.code, 400)
+        _, document_pending = self.request('/api/documentos', 'POST', {**document, 'valorPago': 0})
+        self.assertEqual((document_pending['valorPago'], document_pending['valorRestante'], document_pending['pagamentos']),
+                         (0, 50, []))
+        _, document_paid = self.request('/api/documentos', 'POST', {
+            **document_pending, 'pagamentos': [{'valor': 10, 'forma': 'Dinheiro'}],
+        })
+        self.assertEqual((document_paid['valorPago'], document_paid['valorRestante'], document_paid['pagamentos'][0]['forma']),
+                         (10, 40, 'Dinheiro'))
+
+        sale = {'descricao': 'Xerox', 'loja': 'Loja G1', 'valor_vendido': 20, 'valor_pago': 10}
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/vendas-rapidas', 'POST', sale)
+        self.assertEqual(error.exception.code, 400)
+        _, pending_sale = self.request('/api/vendas-rapidas', 'POST', {**sale, 'valor_pago': 0})
+        self.assertEqual((pending_sale['valor_pago'], pending_sale['saldo']), (0, 20))
+        with self.assertRaises(HTTPError) as error:
+            self.request(f"/api/vendas-rapidas/{pending_sale['id']}/pagamentos", 'POST', {'valor': 5})
+        self.assertEqual(error.exception.code, 400)
+        _, received_sale = self.request(f"/api/vendas-rapidas/{pending_sale['id']}/pagamentos", 'POST',
+                                        {'valor': 5, 'forma_pagamento': 'Dinheiro'})
+        self.assertEqual((received_sale['valor_pago'], received_sale['saldo']), (5, 15))
 
     def test_link_de_pagamento_em_pedido_e_venda_rapida(self):
         today = date.today().isoformat()
@@ -634,17 +681,17 @@ class ApiTestCase(unittest.TestCase):
         bruno_token, _ = self.auth.login('atendimento.bruno', 'senha-segura')
         self.token = alice_token
         self.request('/api/pedidos', 'POST', {
-            'data_pedido': today, 'vendedor_id': alice, 'valor_pago': 10,
+            'data_pedido': today, 'vendedor_id': alice, 'valor_pago': 10, 'forma_pagamento': 'PIX',
             'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 30}],
         })
         self.token = bruno_token
         self.request('/api/pedidos', 'POST', {
-            'data_pedido': today, 'vendedor_id': bruno, 'valor_pago': 20,
+            'data_pedido': today, 'vendedor_id': bruno, 'valor_pago': 20, 'forma_pagamento': 'PIX',
             'itens': [{'descricao': 'Adesivo', 'quantidade': 1, 'valor_unitario': 40}],
         })
         self.token = admin_token
         self.request('/api/pedidos', 'POST', {
-            'data_pedido': today, 'valor_pago': 5,
+            'data_pedido': today, 'valor_pago': 5, 'forma_pagamento': 'PIX',
             'itens': [{'descricao': 'Xerox', 'quantidade': 1, 'valor_unitario': 10}],
         })
         legacy = self.document('pedido-pizza')
@@ -832,7 +879,7 @@ class ApiTestCase(unittest.TestCase):
         period = f'inicio={today}&fim={today}'
         admin_token = self.token
         _, admin_order = self.request('/api/pedidos', 'POST', {
-            'data_pedido': today, 'valor_pago': 10,
+            'data_pedido': today, 'valor_pago': 10, 'forma_pagamento': 'PIX',
             'itens': [{'descricao': 'Impressão', 'quantidade': 1, 'valor_unitario': 30}],
         })
         admin_budget = self.document('orcamento-geral-admin')
@@ -932,7 +979,8 @@ class ApiTestCase(unittest.TestCase):
         order.update({'numero': '000001', 'tipo': 'Pedido', 'data': today,
                       'prazoEntrega': (date.today() + timedelta(days=2)).isoformat(),
                       'status': 'Enviar para produção', 'total': 100,
-                      'valorPago': 40, 'valorRestante': 60})
+                      'valorPago': 40, 'valorRestante': 60,
+                      'pagamentos': [{'valor': 40, 'forma': 'PIX'}]})
         self.request('/api/documentos', 'POST', order)
         self.request('/api/vendas-rapidas', 'POST', {
             'descricao': 'Cópias', 'valor_vendido': 20, 'valor_pago': 20,
@@ -1038,7 +1086,7 @@ class ApiTestCase(unittest.TestCase):
         })
         self.request('/api/documentos', 'POST', unpaid)
         self.request('/api/pedidos', 'POST', {
-            'data_pedido': today, 'status': 'Aguardando aprovação', 'valor_pago': 5,
+            'data_pedido': today, 'status': 'Aguardando aprovação', 'valor_pago': 5, 'forma_pagamento': 'PIX',
             'itens': [{'descricao': 'Cópias', 'quantidade': 1,
                        'unidade': 'unidade', 'valor_unitario': 100}],
         })
@@ -1522,7 +1570,7 @@ class ApiTestCase(unittest.TestCase):
             self.request('/api/documentos', 'POST', forbidden)
         self.assertEqual(error.exception.code, 400)
         allowed = dict(document)
-        allowed.update({'status': 'Disponível para Retirada', 'valorPago': 40, 'valorRestante': 60, 'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 100, 'entregaStatus': 'Entregue'}]})
+        allowed.update({'status': 'Disponível para Retirada', 'valorPago': 40, 'valorRestante': 60, 'pagamentos': [{'valor': 40, 'forma': 'PIX'}], 'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 100, 'entregaStatus': 'Entregue'}]})
         _, saved = self.request('/api/documentos', 'POST', allowed)
         self.assertEqual(saved['status'], 'Disponível para Retirada')
         self.assertEqual(saved['valorRestante'], 60)

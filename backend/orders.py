@@ -8,6 +8,8 @@ from math import isfinite
 from .database import database_connection
 from .errors import ValidationError
 from .pricing import square_meter_line_total
+from .quick_sales import PAYMENT_METHODS
+from .payments import FORMS
 
 STATUSES={"Aguardando aprovação","Aprovado","Aguardando pagamento","Enviar para produção","Aguardando Liberação de Produção","Produção","Aguardando acabamento","Pronto","Entregue","Cancelado"}
 class OrderService:
@@ -66,7 +68,7 @@ class OrderService:
    self._history(c,id,usuario_id,'cancelamento','status',None,'Cancelado',reason,now)
   return self.get(id)
  def duplicate(self,id:str,usuario_id:str|None=None):
-  d=self.get(id); d.pop('numero',None); d['status']='Aguardando aprovação'; d['valor_pago']=0; d['motivo_cancelamento']=''; d['cancelado_em']=None; return self.save(d,usuario_id=usuario_id)
+  d=self.get(id); d.pop('numero',None); d['status']='Aguardando aprovação'; d['valor_pago']=0; d['forma_pagamento']=None; d['motivo_cancelamento']=''; d['cancelado_em']=None; return self.save(d,usuario_id=usuario_id)
  def update_status(self,id,status,usuario_id=None):
   if status not in STATUSES:raise ValidationError('Status inválido.')
   with database_connection(self.path) as c:
@@ -123,7 +125,9 @@ class OrderService:
    else: minimum=None; total=round(q*v,2)
    subtotal+=total; out.append({'produto_id':x.get('produto_id') or None,'descricao':str(x['descricao']).strip(),'quantidade':q,'unidade':unit,'largura':w,'altura':h,'area':area,'valor_unitario':v,'valor_total':total,'preco_minimo':minimum,'acabamento':str(x.get('acabamento','')),'observacoes':str(x.get('observacoes',''))})
   dv=max(0,float(d.get('desconto_valor',0) or 0)); dp=max(0,min(100,float(d.get('desconto_percentual',0) or 0))); total=max(0,subtotal-dv-subtotal*dp/100); paid=max(0,float(d.get('valor_pago',0) or 0))
-  v={k:(d.get(k) or None) for k in ['cliente_id','loja_id','vendedor_id','origem_orcamento_id','prazo_entrega','forma_pagamento','data_vencimento','observacoes','criado_por']}; v.update({'data_pedido':str(d.get('data_pedido') or datetime.now().date()),'status':status,'subtotal':subtotal,'desconto_valor':dv,'desconto_percentual':dp,'total':total,'valor_pago':paid,'saldo':total-paid,'quantidade_parcelas':int(d.get('quantidade_parcelas') or 1),'cancelado_em':d.get('cancelado_em'),'motivo_cancelamento':d.get('motivo_cancelamento')})
+  payment_method=str(d.get('forma_pagamento') or '').strip()
+  if paid>0 and payment_method not in PAYMENT_METHODS | FORMS: raise ValidationError('Selecione uma forma de pagamento para o valor pago.')
+  v={k:(d.get(k) or None) for k in ['cliente_id','loja_id','vendedor_id','origem_orcamento_id','prazo_entrega','data_vencimento','observacoes','criado_por']}; v['forma_pagamento']=payment_method or None; v.update({'data_pedido':str(d.get('data_pedido') or datetime.now().date()),'status':status,'subtotal':subtotal,'desconto_valor':dv,'desconto_percentual':dp,'total':total,'valor_pago':paid,'saldo':total-paid,'quantidade_parcelas':int(d.get('quantidade_parcelas') or 1),'cancelado_em':d.get('cancelado_em'),'motivo_cancelamento':d.get('motivo_cancelamento')})
   return v,out
  @staticmethod
  def _now(): return datetime.now(timezone.utc).isoformat()

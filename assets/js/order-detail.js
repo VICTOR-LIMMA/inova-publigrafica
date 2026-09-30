@@ -92,7 +92,7 @@
           </section>
           <section class="order-detail-card"><h3 class="order-detail-section-title"><span>02</span>Itens e entrega</h3><div class="order-detail-items">${itemRows}</div></section>
         </div>
-        <aside class="order-detail-card"><h3 class="order-detail-section-title"><span>R$</span>Financeiro</h3><div class="order-detail-total"><span>Total geral</span><strong>${money(total)}</strong></div><div class="order-detail-money"><div><span>Já pago</span><strong>${money(paid)}</strong></div><div class="remaining"><span>Valor restante</span><strong>${money(remaining)}</strong></div></div>${paymentList(current)}${remaining > 0.005 ? `<div class="order-detail-payment"><label class="field"><span>Forma de pagamento</span><select id="orderDetailPaymentMethod">${optionList(paymentOptions, current.formaPagamento || 'PIX')}</select></label><label class="field"><span>Valor recebido</span><input id="orderDetailPaymentValue" type="number" min="0.01" max="${remaining}" step="0.01" value="${remaining}"></label><button type="button" class="btn btn-primary" id="orderDetailAddPayment">Registrar pagamento</button></div>` : '<p class="order-detail-save-note">Pedido quitado. Ele pode ser marcado como retirado.</p>'}</aside>
+        <aside class="order-detail-card"><h3 class="order-detail-section-title"><span>R$</span>Financeiro</h3><div class="order-detail-total"><span>Total geral</span><strong>${money(total)}</strong></div><div class="order-detail-money"><div><span>Já pago</span><strong>${money(paid)}</strong></div><div class="remaining"><span>Valor restante</span><strong>${money(remaining)}</strong></div></div>${paymentList(current)}${remaining > 0.005 ? `<div class="order-detail-payment"><label class="field"><span>Forma de pagamento</span><select id="orderDetailPaymentMethod" required><option value="">Selecione a forma de pagamento</option>${optionList(paymentOptions)}</select></label><label class="field"><span>Valor recebido</span><input id="orderDetailPaymentValue" type="number" min="0.01" max="${remaining}" step="0.01" value="${remaining}"></label><button type="button" class="btn btn-primary" id="orderDetailAddPayment">Registrar pagamento</button></div>` : '<p class="order-detail-save-note">Pedido quitado. Ele pode ser marcado como retirado.</p>'}</aside>
       </div>
     </section>`;
     bindEvents(view);
@@ -137,11 +137,13 @@
     }));
     view.querySelector('#orderDetailAddPayment')?.addEventListener('click', () => {
       const value = Number(view.querySelector('#orderDetailPaymentValue')?.value || 0);
-      const method = view.querySelector('#orderDetailPaymentMethod')?.value || 'Outro';
+      const methodField = view.querySelector('#orderDetailPaymentMethod');
+      const method = methodField?.value;
       const total = Number(current.total || 0);
       const paid = Number(current.valorPago || 0);
       const remaining = Math.max(0, total - paid);
       if (value <= 0 || value > remaining + 0.005) { toast('Informe um valor maior que zero e menor ou igual ao restante.'); return; }
+      if (!method) { toast('Selecione a forma de pagamento antes de registrar.'); methodField?.focus(); return; }
       save(doc => {
         const payments = Array.isArray(doc.pagamentos) ? doc.pagamentos : [];
         payments.push({ valor: value, forma: method });

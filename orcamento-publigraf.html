@@ -778,12 +778,12 @@
             <label for="fValorPago">Valor já pago</label>
             <input type="number" id="fValorPago" value="0" min="0" step="0.01" readonly>
             <select id="fFormaPagamento" hidden>
-              <option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Link de pagamento</option><option>Outro</option>
+              <option value="">Não selecionada</option><option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Link de pagamento</option><option>Outro</option>
             </select>
           </div>
           <input type="hidden" id="fPagamentos" value="[]">
           <div class="payment-entry">
-            <div class="field"><label for="fNovaFormaPagamento">Forma deste pagamento</label><select id="fNovaFormaPagamento"><option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Link de pagamento</option><option>Outro</option></select></div>
+            <div class="field"><label for="fNovaFormaPagamento">Forma deste pagamento</label><select id="fNovaFormaPagamento"><option value="">Selecione a forma de pagamento</option><option>PIX</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option><option>Boleto</option><option>Link de pagamento</option><option>Outro</option></select></div>
             <div class="field"><label for="fNovoPagamento">Valor recebido agora</label><input type="number" id="fNovoPagamento" value="0" min="0" step="0.01"></div>
             <button type="button" class="mini-btn" id="addPaymentBtn">Registrar pagamento</button>
           </div>
@@ -1167,7 +1167,7 @@
     els.doc.value = '';
     els.descReais.value = 0;
     els.descPerc.value = 0;
-    els.formaPagamento.value = 'PIX';
+    els.formaPagamento.value = '';
     els.valorPago.value = 0;
     document.getElementById('fPagamentos').value = '[]';
     els.validade.value = '10 dias';
@@ -1255,9 +1255,9 @@
     els.doc.value = doc.cliente?.doc || '';
     els.descReais.value = doc.descReais || 0;
     els.descPerc.value = doc.descPerc || 0;
-    els.formaPagamento.value = doc.formaPagamento || 'PIX';
+    els.formaPagamento.value = doc.formaPagamento || doc.pagamentos?.[0]?.forma || '';
     els.valorPago.value = doc.valorPago || 0;
-    document.getElementById('fPagamentos').value = JSON.stringify(doc.pagamentos || ((Number(doc.valorPago)||0)>0 ? [{valor:Number(doc.valorPago),forma:doc.formaPagamento||'PIX'}] : []));
+    document.getElementById('fPagamentos').value = JSON.stringify(doc.pagamentos || ((Number(doc.valorPago)||0)>0 ? [{valor:Number(doc.valorPago),forma:doc.formaPagamento||'Outro'}] : []));
     els.validade.value = doc.validade || '10 dias';
     items = (doc.items||[]).map(it => newItem(it.desc, it.qtd, it.valor, it.entregaStatus || 'Pendente', it));
     renderItems();
@@ -1396,6 +1396,12 @@
     if(els.tipo.value === 'Orçamento' && els.status.value === 'Recusado' && !els.motivoRecusa.value){
       showToast('Selecione o motivo da recusa');
       els.motivoRecusa.focus();
+      return false;
+    }
+    if(els.tipo.value === 'Pedido' && (Number(els.valorPago.value)||0)>0 &&
+       JSON.parse(document.getElementById('fPagamentos').value || '[]').some(payment=>!payment.forma)){
+      showToast('Selecione a forma de pagamento antes de salvar o pedido.');
+      document.getElementById('fNovaFormaPagamento').focus();
       return false;
     }
     const doc = collectDoc();
@@ -1707,7 +1713,7 @@
     const clients=clientResponse.dados.filter(c=>c.ativo), products=productResponse.dados.filter(p=>p.ativo);
     catalogView.innerHTML=`<div class="catalog-card"><div class="catalog-head"><h2>Novo pedido vendido</h2><button class="mini-btn" id="quickClient">Cadastro rápido de cliente</button></div>
       <form class="catalog-form" id="orderForm"><input type="hidden" name="loja_id" value="loja-g1"><div class="field"><label>Cliente</label><select name="cliente_id"><option value="">Consumidor final</option>${clients.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}</select></div><div class="field"><label for="orderAttendant">Atendimento</label><input id="orderAttendant" value="${escapeHtml(me.nome)}" readonly></div>${catalogField('prazo_entrega','Prazo de entrega')}
-      <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Enviar para produção','Aguardando Liberação de Produção','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div><div class="field"><label>Forma de pagamento</label><select name="forma_pagamento"><option value="">Não informada</option>${['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Transferência','Boleto','Link de pagamento','Outro'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
+      <div class="field"><label>Status</label><select name="status">${['Aguardando aprovação','Aprovado','Aguardando pagamento','Enviar para produção','Aguardando Liberação de Produção','Produção','Aguardando acabamento','Pronto','Entregue'].map(x=>`<option>${x}</option>`).join('')}</select></div><div class="field"><label>Forma de pagamento</label><select name="forma_pagamento"><option value="">Selecione se houver pagamento</option>${['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Transferência','Boleto','Link de pagamento','Outro'].map(x=>`<option>${x}</option>`).join('')}</select></div>${catalogField('quantidade_parcelas','Parcelas','number',false,'min="1" value="1"')}${catalogField('data_vencimento','Vencimento','date')}
       <div class="field full"><label>Itens</label><div id="orderItems"></div><button class="mini-btn" type="button" id="addOrderItem">Adicionar item</button></div>
       ${catalogField('desconto_valor','Desconto (R$)','number',false,'min="0" step="0.01" value="0"')}${catalogField('desconto_percentual','Desconto (%)','number',false,'min="0" max="100" step="0.01" value="0"')}${catalogField('valor_pago','Valor pago','number',false,'min="0" step="0.01" value="0"')}${catalogField('observacoes','Observações','textarea',true)}
       <div class="field full"><strong id="orderTotals">Subtotal: R$ 0,00 · Total: R$ 0,00 · Saldo: R$ 0,00</strong></div><div class="field full"><button class="btn btn-primary">Salvar pedido</button></div></form></div>
@@ -1756,9 +1762,9 @@
       const total=Math.max(0,sub-(Number(form.desconto_valor.value)||0)-sub*(Number(form.desconto_percentual.value)||0)/100);
       document.getElementById('orderTotals').textContent=`Subtotal: ${fmt(sub)} · Total: ${fmt(total)} · Saldo: ${fmt(total-(Number(form.valor_pago.value)||0))}`;
     }
-    addItem(); document.getElementById('addOrderItem').onclick=()=>addItem(); form.oninput=calc;
+    addItem(); document.getElementById('addOrderItem').onclick=()=>addItem(); form.oninput=()=>{calc();form.elements.forma_pagamento.required=Number(form.elements.valor_pago.value)>0};
     document.getElementById('quickClient').onclick=()=>document.querySelector('[data-tab="clientes"]').click();
-    form.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));d.data_pedido=todayISO();d.itens=[...body.children].map(r=>Object.fromEntries([...r.querySelectorAll('input,select')].map(x=>[x.name,x.value])));try{const saved=await api('/api/pedidos',{method:'POST',body:JSON.stringify(d)});showToast(`Pedido Nº ${saved.numero} salvo`);await loadOrders()}catch(error){showToast(error.message||'Não foi possível salvar o pedido.')} };
+    form.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));if(Number(d.valor_pago)>0&&!d.forma_pagamento){form.elements.forma_pagamento.required=true;form.elements.forma_pagamento.reportValidity();return}d.data_pedido=todayISO();d.itens=[...body.children].map(r=>Object.fromEntries([...r.querySelectorAll('input,select')].map(x=>[x.name,x.value])));try{const saved=await api('/api/pedidos',{method:'POST',body:JSON.stringify(d)});showToast(`Pedido Nº ${saved.numero} salvo`);await loadOrders()}catch(error){showToast(error.message||'Não foi possível salvar o pedido.')} };
     async function loadOrders(){const data=await api('/api/pedidos?busca='+encodeURIComponent(document.getElementById('orderSearch').value)+'&por_pagina=20');document.getElementById('orderList').innerHTML=data.dados.length?data.dados.map(o=>`<div class="catalog-item"><div><strong>Pedido Nº ${o.numero} · ${escapeHtml(o.status)}</strong><small>${escapeHtml(o.cliente_nome||'Consumidor final')} · ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</small></div><div class="catalog-actions"><button class="mini-btn" data-print="${o.id}">Imprimir</button><button class="mini-btn" data-copy="${o.id}">Duplicar</button></div></div>`).join(''):'<div class="history-empty">Nenhum pedido vendido.</div>';document.getElementById('orderList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.print||b.dataset.copy;if(b.dataset.copy){await api(`/api/pedidos/${id}/duplicar`,{method:'POST',body:'{}'});return loadOrders()}const o=await api(`/api/pedidos/${id}`);const w=window.open('','_blank');w.document.write(`<h1>Pedido Nº ${o.numero}</h1><p>${o.cliente_nome||''}</p><p>Status: ${o.status}</p><table border="1"><tr><th>Descrição</th><th>Qtd</th><th>Total</th></tr>${o.itens.map(i=>`<tr><td>${escapeHtml(i.descricao)}</td><td>${i.quantidade}</td><td>${fmt(i.valor_total)}</td></tr>`).join('')}</table><h2>Total ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</h2>`);w.print()};};
     document.getElementById('orderSearch').onchange=loadOrders; await loadOrders();
   }
@@ -1813,8 +1819,8 @@
 <script src="assets/js/admin-delete.js"></script>
 <script src="assets/js/order-control-info.js"></script>
 <script src="assets/js/vendor-document-lock.js?v=20260929-1"></script>
-<script src="assets/js/payment-entries.js"></script>
-<script src="assets/js/quick-sales.js?v=20260929-4"></script>
+<script src="assets/js/payment-entries.js?v=20260930-1"></script>
+<script src="assets/js/quick-sales.js?v=20260930-1"></script>
 <script src="assets/js/quick-sales-dashboard.js"></script>
 <script src="assets/js/product-autocomplete.js?v=20260928-2"></script>
 <script src="assets/js/document-pages.js"></script>
@@ -1822,7 +1828,7 @@
 <script src="assets/js/dashboard-drilldown.js?v=20260930-1"></script>
 <script src="assets/js/delivery-agenda.js?v=20260928-3"></script>
 <script src="assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="assets/js/order-detail.js?v=20260929-2"></script>
+<script src="assets/js/order-detail.js?v=20260930-1"></script>
 <script src="assets/js/product-import.js?v=20260929-2"></script>
 </body>
 </html>
