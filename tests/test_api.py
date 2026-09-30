@@ -1172,6 +1172,86 @@ class ApiTestCase(unittest.TestCase):
         _, users = self.request('/api/usuarios')
         self.assertTrue(any(user['login'] == 'vendedor.g1' for user in users))
 
+    def test_financeiro_concilia_pagamentos_mistos_e_restringe_acesso(self):
+        today = date.today().isoformat()
+        old_day = (date.today() - timedelta(days=20)).isoformat()
+        legacy = self.document('financeiro-legado')
+        legacy.update({
+            'tipo': 'Pedido', 'data': today, 'prazoEntrega': today, 'total': 100,
+            'cliente': {'nome': 'Maria Financeiro'},
+            'items': [{'desc': 'Adesivos', 'qtd': 1, 'valor': 100}],
+            'pagamentos': [{'valor': 20, 'forma': 'PIX'}, {'valor': 30, 'forma': 'Link de pagamento'}],
+        })
+        self.request('/api/documentos', 'POST', legacy)
+        _, structured = self.request('/api/pedidos', 'POST', {
+            'data_pedido': today, 'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 80}],
+        })
+        self.request(f"/api/pagamentos/{structured['id']}", 'POST', {'valor': 25, 'forma_pagamento': 'link_pagamento'})
+        self.request(f"/api/pagamentos/{structured['id']}", 'POST', {'valor': 10, 'forma_pagamento': 'dinheiro'})
+        _, quick = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Cópias', 'valor_vendido': 40, 'valor_pago': 10,
+            'cliente_nome': 'Cliente Balcão', 'loja': 'Loja G1', 'forma_pagamento': 'Dinheiro',
+            'data_venda': today,
+        })
+        self.request(f"/api/vendas-rapidas/{quick['id']}/pagamentos", 'POST',
+                     {'valor': 15, 'forma_pagamento': 'Link de pagamento'})
+        _, cancelled = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Cancelada', 'valor_vendido': 9, 'valor_pago': 9,
+            'loja': 'Loja G1', 'forma_pagamento': 'PIX', 'data_venda': today,
+        })
+        self.request(f"/api/vendas-rapidas/{cancelled['id']}/cancelar", 'POST',
+                     {'login': 'admin', 'senha': 'senha-segura', 'motivo': 'Teste'})
+        _, old = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Pedido antigo pendente', 'valor_vendido': 13, 'valor_pago': 0,
+            'loja': 'Loja G1', 'data_venda': old_day,
+        })
+        self.assertEqual(old['saldo'], 13)
+
+        _, report = self.request(f'/api/financeiro?inicio={today}&fim={today}')
+        self.assertEqual(report['resumo'], {
+            'lancamentos': 3, 'valor_pedidos': 180, 'valor_vendas_rapidas': 40,
+            'recebido': 110, 'a_receber_periodo': 110, 'a_receber_geral': 123,
+        })
+        self.assertEqual({row['forma']: row['total'] for row in report['por_forma']},
+                         {'PIX': 20, 'Dinheiro': 20, 'Link de pagamento': 70})
+        _, link = self.request(f'/api/financeiro?inicio={today}&fim={today}&forma=Link%20de%20pagamento')
+        self.assertEqual((link['resumo']['recebido'], link['resumo']['lancamentos']), (70, 3))
+        self.assertEqual(sum(item['recebido_filtro'] for item in link['dados']), 70)
+        _, search = self.request('/api/financeiro?busca=Maria%20Financeiro&forma=PIX')
+        self.assertEqual((search['total'], search['resumo']['recebido'], search['dados'][0]['saldo']), (1, 20, 50))
+        _, paged = self.request('/api/financeiro?por_pagina=2&pagina=2')
+        self.assertEqual((paged['total'], paged['total_paginas'], len(paged['dados'])), (4, 2, 2))
+
+        _, payments = self.request(f"/api/pagamentos/{structured['id']}")
+        to_cancel = next(item for item in payments if item['forma_pagamento'] == 'link_pagamento')
+        self.request(f"/api/pagamentos/{to_cancel['id']}/cancelar", 'POST',
+                     {'motivo_cancelamento': 'Lançamento incorreto'})
+        _, corrected = self.request('/api/financeiro?forma=Link%20de%20pagamento')
+        self.assertEqual((corrected['resumo']['recebido'], corrected['total']), (45, 2))
+        self.assertEqual(corrected['resumo']['a_receber_geral'], 148)
+
+        self.auth.create_user('Atendente', 'atendente.financeiro', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('atendente.financeiro', 'senha-segura')
+        with self.assertRaises(HTTPError) as forbidden:
+            self.request('/api/financeiro')
+        self.assertEqual(forbidden.exception.code, 403)
+
+    def test_financeiro_valida_periodo_e_nao_expoe_sem_login(self):
+        _, order = self.request('/api/pedidos', 'POST', {
+            'valor_pago': 12, 'forma_pagamento': 'PIX',
+            'itens': [{'descricao': 'Impressão', 'quantidade': 1, 'valor_unitario': 20}],
+        })
+        _, filtered = self.request('/api/financeiro?forma=PIX')
+        self.assertEqual((filtered['dados'][0]['id'], filtered['resumo']['recebido'],
+                          filtered['dados'][0]['saldo']), (order['id'], 12, 8))
+        with self.assertRaises(HTTPError) as invalid:
+            self.request('/api/financeiro?inicio=2026-10-02&fim=2026-10-01')
+        self.assertEqual(invalid.exception.code, 400)
+        self.token = 'sessao-invalida'
+        with self.assertRaises(HTTPError) as unauthenticated:
+            self.request('/api/financeiro')
+        self.assertEqual(unauthenticated.exception.code, 401)
+
     def test_administrador_edita_e_exclui_usuario(self):
         _, created = self.request('/api/usuarios', 'POST', {
             'nome': 'Vendedor Antigo', 'login': 'vendedor.antigo',
