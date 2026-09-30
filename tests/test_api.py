@@ -795,6 +795,37 @@ class ApiTestCase(unittest.TestCase):
         _, details = self.request(f'/api/dashboard/detalhes?tipo=enviar_producao&inicio={today}&fim={today}')
         self.assertEqual([item['id'] for item in details['itens']], [structured['id']])
 
+    def test_busca_do_dashboard_encontra_pedidos_por_numero_ou_cliente_em_todas_as_datas(self):
+        older = (date.today() - timedelta(days=60)).isoformat()
+        today = date.today().isoformat()
+        _, customer = self.request('/api/clientes', 'POST', {'nome': 'João da Silva', 'tipo': 'fisica'})
+        _, structured = self.request('/api/pedidos', 'POST', {
+            'cliente_id': customer['id'], 'data_pedido': older,
+            'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 25}],
+        })
+        legacy = self.document('pedido-busca-ana')
+        legacy.update({
+            'numero': '000123', 'tipo': 'Pedido', 'status': 'Arte-Final', 'data': older,
+            'prazoEntrega': today, 'cliente': {'nome': 'Ana Maria'},
+            'items': [{'desc': 'Adesivo', 'qtd': 1, 'valor': 30}], 'total': 30,
+        })
+        self.request('/api/documentos', 'POST', legacy)
+        budget = self.document('orcamento-busca-ana')
+        budget.update({'tipo': 'Orçamento', 'cliente': {'nome': 'Ana Maria'}, 'total': 100})
+        self.request('/api/documentos', 'POST', budget)
+
+        base = f'/api/dashboard/detalhes?tipo=buscar_pedidos&inicio={today}&fim={today}&status=Produ%C3%A7%C3%A3o&busca='
+        for term, expected in (('Joao', structured['id']), ('000123', legacy['id']),
+                               ('ana maria', legacy['id']), ('#000123', legacy['id'])):
+            _, results = self.request(base + term.replace(' ', '%20').replace('#', '%23'))
+            self.assertEqual(results['total'], 1)
+            self.assertEqual([item['id'] for item in results['itens']], [expected])
+        self.assertEqual(self.request(base)[1]['itens'], [])
+        self.assertEqual(self.request(base + 'inexistente')[1]['total'], 0)
+        with self.assertRaises(HTTPError) as error:
+            self.request(base + 'x' * 101)
+        self.assertEqual(error.exception.code, 400)
+
     def test_dashboard_e_pedidos_sao_gerais_para_todos_os_vendedores(self):
         today = date.today().isoformat()
         period = f'inicio={today}&fim={today}'

@@ -22,7 +22,60 @@
   }
   window.showRequestedDashboard = async function () {
     const catalogView = document.getElementById('catalogView');
-    catalogView.innerHTML = `<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div><div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;
+    catalogView.innerHTML = `<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div>
+      <form id="dashboardOrderSearchForm" class="dashboard-order-search" role="search"><label for="dashboardOrderSearch">Buscar pedidos</label><div><input id="dashboardOrderSearch" type="search" placeholder="Nome do cliente ou número do pedido" autocomplete="off" maxlength="100"><button class="mini-btn" type="submit">Buscar</button><button class="mini-btn" id="dashboardOrderSearchClear" type="button" hidden>Limpar</button></div><small>Pesquisa todos os pedidos, independentemente dos filtros de data e status.</small></form>
+      <section id="dashboardOrderSearchResults" class="dash-side dashboard-search-results" aria-live="polite" hidden></section>
+      <div id="dashContent" class="dash-empty">Carregando dados do dashboard...</div></div>`;
+    const searchForm = document.getElementById('dashboardOrderSearchForm');
+    const searchInput = document.getElementById('dashboardOrderSearch');
+    const searchClear = document.getElementById('dashboardOrderSearchClear');
+    const searchResults = document.getElementById('dashboardOrderSearchResults');
+    let searchTimer, searchRequest;
+    async function searchOrders() {
+      const term = searchInput.value.trim();
+      searchRequest?.abort();
+      searchClear.hidden = !term;
+      if (!term) {
+        searchResults.hidden = true;
+        searchResults.replaceChildren();
+        return;
+      }
+      const request = new AbortController();
+      searchRequest = request;
+      searchResults.hidden = false;
+      searchResults.innerHTML = '<h3>Resultados da pesquisa</h3><div class="loading-state">Buscando pedidos...</div>';
+      try {
+        const response = await fetch(`/api/dashboard/detalhes?tipo=buscar_pedidos&busca=${encodeURIComponent(term)}`, {signal: request.signal});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request !== searchRequest || !searchResults.isConnected) return;
+        const items = data.itens || [];
+        const rows = items.map(item => `<div class="dashboard-search-row"><div><strong>Pedido Nº ${escape(item.numero)}</strong><span>${escape(item.cliente)}</span></div><div><span class="status-badge">${escape(item.status)}</span><small>Data: ${escape(item.data ? String(item.data).split('-').reverse().join('/') : 'Não informada')}</small></div><strong>${money(item.total)}</strong>${item.origem === 'documento' ? `<button type="button" class="mini-btn" data-open-search-order="${escape(item.numero)}">Abrir pedido</button>` : '<span class="dashboard-search-source">Pedido registrado</span>'}</div>`).join('');
+        searchResults.innerHTML = `<h3>Resultados da pesquisa</h3><p>${data.total} ${data.total === 1 ? 'pedido encontrado' : 'pedidos encontrados'}${data.total > items.length ? ` · mostrando os ${items.length} mais recentes` : ''}</p>${rows || '<div class="dash-empty">Nenhum pedido encontrado com esse nome ou número.</div>'}`;
+        searchResults.querySelectorAll('[data-open-search-order]').forEach(button => {
+          button.onclick = () => window.openOrderDetail?.(button.dataset.openSearchOrder);
+        });
+      } catch (error) {
+        if (error.name === 'AbortError' || request !== searchRequest || !searchResults.isConnected) return;
+        searchResults.innerHTML = '<h3>Resultados da pesquisa</h3><div class="dash-empty">Não foi possível buscar os pedidos agora.</div>';
+      }
+    }
+    searchForm.onsubmit = event => {
+      event.preventDefault();
+      clearTimeout(searchTimer);
+      searchOrders();
+    };
+    searchInput.oninput = () => {
+      clearTimeout(searchTimer);
+      if (!searchInput.value.trim()) searchOrders();
+      else searchTimer = setTimeout(searchOrders, 350);
+    };
+    searchClear.onclick = () => {
+      searchInput.value = '';
+      clearTimeout(searchTimer);
+      searchOrders();
+      searchInput.focus();
+    };
     async function load(days) {
       const content = document.getElementById('dashContent');
       content.className = 'dash-empty';

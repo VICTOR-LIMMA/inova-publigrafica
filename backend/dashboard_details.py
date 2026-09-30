@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from datetime import date
 
 from .database import database_connection
@@ -16,6 +17,7 @@ DETAIL_TYPES = {
     "orcamentos", "orcamentos_aprovacao", "enviar_producao",
     "status_arte_final", "status_producao", "status_parcialmente_entregue",
     "status_disponivel_retirada", "status_entregue",
+    "buscar_pedidos",
 }
 
 STATUS_DETAIL_TYPES = {
@@ -75,8 +77,20 @@ class DashboardDetailsService:
         orders = [item for item in orders if item]
 
         status_filter = str(query.get("status", [""])[0] or "").strip()
-        if status_filter and detail_type not in PERSISTENT_DETAIL_TYPES and detail_type != "receber":
+        if status_filter and detail_type not in PERSISTENT_DETAIL_TYPES and detail_type not in {"receber", "buscar_pedidos"}:
             orders = [item for item in orders if item["status"] == status_filter]
+
+        if detail_type == "buscar_pedidos":
+            search = str(query.get("busca", [""])[0] or "").strip()
+            if len(search) > 100:
+                raise ValidationError("A pesquisa deve ter no máximo 100 caracteres.")
+            term = self._search_text(search.lstrip("#"))
+            matches = [item for item in orders if term and (
+                term in self._search_text(item["numero"])
+                or term in self._search_text(item["cliente"])
+            )]
+            matches.sort(key=lambda item: (item["data"], str(item.get("numero") or "")), reverse=True)
+            return {"tipo": detail_type, "total": len(matches), "itens": matches[:100]}
 
         in_period = lambda item: self._in_period(item["data"], start, end)
         if detail_type == "orcamentos":
@@ -131,6 +145,11 @@ class DashboardDetailsService:
         else:
             items.sort(key=lambda item: (item.get("prazo_entrega") or "9999-12-31", item["data"], str(item.get("numero") or "")))
         return {"tipo": detail_type, "itens": items}
+
+    @staticmethod
+    def _search_text(value):
+        return "".join(char for char in unicodedata.normalize("NFKD", str(value or ""))
+                       if not unicodedata.combining(char)).casefold()
 
     @staticmethod
     def _period(query):
