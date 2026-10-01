@@ -179,10 +179,13 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 .client-lookup-results button strong, .client-lookup-results button small { display: block; }
 .client-lookup-results button small, .client-lookup-more { color: var(--text-soft); font-size: 11px; }
 .client-lookup-more { display: block; padding: 8px 11px; }
-.client-lookup-status { display: inline-block; margin-top: 5px; color: var(--text-soft); font-size: 11px; }
+.client-lookup-status { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 5px; color: var(--text-soft); font-size: 11px; }
 .client-lookup-status[data-state="selected"] { color: #167050; }
 .client-lookup-status[data-state="new"] { padding: 3px 7px; border-radius: 999px; background: #fff0df; color: #8b4a0f; font-weight: 600; }
 .client-lookup-status[data-state="error"] { color: #a6342c; }
+.client-lookup-save { min-height: 25px; padding: 3px 8px; border: 1px solid #e3ad79; border-radius: 999px; background: #fffdf9; color: #7a400e; font: 600 10px var(--font-display); cursor: pointer; }
+.client-lookup-save:hover, .client-lookup-save:focus-visible { border-color: var(--orange); background: #fff7ee; }
+.client-lookup-save[hidden] { display: none !important; }
 @media (max-width: 760px) { .measure-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .order-measures { grid-template-columns: 1fr; } #orderForm .order-item { grid-template-columns: minmax(0,1fr); } .item-measure-header { display: block; } .item-measure-header small { display: block; margin-top: 3px; } }
 @media print { .items-wrap table.items { min-width: 0; } .items-wrap table.items .col-qtd { width: 70px; } .items-wrap { overflow: visible; } }

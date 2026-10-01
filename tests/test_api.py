@@ -60,6 +60,23 @@ class ApiTestCase(unittest.TestCase):
         with urlopen(request, timeout=2) as response:
             return response.status, json.loads(response.read().decode("utf-8"))
 
+    def legacy_quick_sale(self, payload):
+        """Monta no banco isolado uma venda parcial anterior à regra de quitação integral."""
+        value = float(payload['valor_vendido'])
+        paid = float(payload.get('valor_pago', 0))
+        _, sale = self.request('/api/vendas-rapidas', 'POST', {
+            **payload, 'valor_pago': value,
+            'forma_pagamento': payload.get('forma_pagamento') or 'PIX',
+        })
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute('UPDATE vendas_rapidas SET valor_pago=? WHERE id=?', (paid, sale['id']))
+            if paid:
+                connection.execute('UPDATE vendas_rapidas_pagamentos SET valor=? WHERE venda_rapida_id=?',
+                                   (paid, sale['id']))
+            else:
+                connection.execute('DELETE FROM vendas_rapidas_pagamentos WHERE venda_rapida_id=?', (sale['id'],))
+        return {**sale, 'valor_pago': paid, 'saldo': round(value - paid, 2)}
+
     def document(self, record_id="teste-documento"):
         return {
             "id": record_id,
@@ -621,7 +638,16 @@ class ApiTestCase(unittest.TestCase):
         with self.assertRaises(HTTPError) as error:
             self.request('/api/vendas-rapidas', 'POST', sale)
         self.assertEqual(error.exception.code, 400)
-        _, pending_sale = self.request('/api/vendas-rapidas', 'POST', {**sale, 'valor_pago': 0})
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/vendas-rapidas', 'POST', {**sale, 'valor_pago': 0,
+                                                       'forma_pagamento': 'PIX'})
+        self.assertEqual(error.exception.code, 400)
+        _, full_sale = self.request('/api/vendas-rapidas', 'POST', {
+            'descricao': 'Xerox', 'loja': 'Loja G1', 'valor_vendido': 20,
+            'forma_pagamento': 'PIX',
+        })
+        self.assertEqual((full_sale['valor_pago'], full_sale['saldo']), (20, 0))
+        pending_sale = self.legacy_quick_sale({**sale, 'valor_pago': 0})
         self.assertEqual((pending_sale['valor_pago'], pending_sale['saldo']), (0, 20))
         with self.assertRaises(HTTPError) as error:
             self.request(f"/api/vendas-rapidas/{pending_sale['id']}/pagamentos", 'POST', {'valor': 5})
@@ -653,7 +679,7 @@ class ApiTestCase(unittest.TestCase):
         })
         self.assertEqual(payments[0]['forma_pagamento'], 'link_pagamento')
 
-        _, sale = self.request('/api/vendas-rapidas', 'POST', {
+        sale = self.legacy_quick_sale({
             'descricao': 'Xerox', 'valor_vendido': 20, 'valor_pago': 5,
             'vendedor': 'Administrador', 'loja': 'Loja G1',
             'forma_pagamento': 'Link de pagamento', 'data_venda': today,
@@ -705,7 +731,7 @@ class ApiTestCase(unittest.TestCase):
         self.token = alice_token
         self.request('/api/documentos', 'POST', legacy)
         self.token = bruno_token
-        self.request('/api/vendas-rapidas', 'POST', {
+        self.legacy_quick_sale({
             'descricao': 'Cópias', 'loja': 'Loja G1', 'vendedor_id': bruno,
             'valor_vendido': 20, 'valor_pago': 5, 'forma_pagamento': 'PIX', 'data_venda': today,
         })
@@ -907,7 +933,7 @@ class ApiTestCase(unittest.TestCase):
             'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 50}],
         })
         self.request('/api/documentos', 'POST', legacy_order)
-        self.request('/api/vendas-rapidas', 'POST', {
+        self.legacy_quick_sale({
             'descricao': 'Cópias', 'valor_vendido': 20, 'valor_pago': 10,
             'forma_pagamento': 'PIX', 'loja': 'Loja G1', 'data_venda': today,
         })
@@ -1133,7 +1159,7 @@ class ApiTestCase(unittest.TestCase):
             'itens': [{'descricao': 'Adesivos', 'quantidade': 1,
                        'unidade': 'unidade', 'valor_unitario': 100}],
         })
-        _, quick = self.request('/api/vendas-rapidas', 'POST', {
+        quick = self.legacy_quick_sale({
             'descricao': 'Cópias', 'valor_vendido': 20, 'valor_pago': 10,
             'vendedor': 'Administrador', 'loja': 'Loja G1',
             'forma_pagamento': 'PIX', 'data_venda': old_day,
@@ -1262,24 +1288,22 @@ class ApiTestCase(unittest.TestCase):
     def test_registrar_venda_rapida_e_exibir_no_dashboard(self):
         payload = {
             'descricao': 'Impressão colorida', 'valor_vendido': 25,
-            'valor_pago': 20, 'vendedor': 'Administrador',
+            'vendedor': 'Administrador',
             'loja': 'Loja G1', 'forma_pagamento': 'PIX',
             'data_venda': date.today().isoformat(),
         }
         status, sale = self.request('/api/vendas-rapidas', 'POST', payload)
         self.assertEqual(status, 201)
-        self.assertEqual(sale['saldo'], 5)
+        self.assertEqual((sale['valor_pago'], sale['saldo']), (25, 0))
         _, sales = self.request('/api/vendas-rapidas')
         self.assertEqual(sales[0]['descricao'], 'Impressão colorida')
         self.assertEqual(sales[0]['loja'], 'Loja G1')
-        status, settled = self.request(
-            f"/api/vendas-rapidas/{sale['id']}/pagamentos", 'POST',
-            {'valor': 5, 'forma_pagamento': 'Dinheiro'},
-        )
-        self.assertEqual(status, 201)
-        self.assertEqual(settled['saldo'], 0)
+        with self.assertRaises(HTTPError) as error:
+            self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos", 'POST',
+                         {'valor': 5, 'forma_pagamento': 'Dinheiro'})
+        self.assertEqual(error.exception.code, 400)
         _, payments = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos")
-        self.assertEqual(len(payments), 2)
+        self.assertEqual((len(payments), payments[0]['valor']), (1, 25))
         _, cancelled = self.request(
             f"/api/vendas-rapidas/{sale['id']}/cancelar", 'POST',
             {'login': 'admin', 'senha': 'senha-segura', 'motivo': 'Correção de lançamento'},
@@ -1319,7 +1343,7 @@ class ApiTestCase(unittest.TestCase):
         })
         self.request(f"/api/pagamentos/{structured['id']}", 'POST', {'valor': 25, 'forma_pagamento': 'link_pagamento'})
         self.request(f"/api/pagamentos/{structured['id']}", 'POST', {'valor': 10, 'forma_pagamento': 'dinheiro'})
-        _, quick = self.request('/api/vendas-rapidas', 'POST', {
+        quick = self.legacy_quick_sale({
             'descricao': 'Cópias', 'valor_vendido': 40, 'valor_pago': 10,
             'cliente_nome': 'Cliente Balcão', 'loja': 'Loja G1', 'forma_pagamento': 'Dinheiro',
             'data_venda': today,
@@ -1332,7 +1356,7 @@ class ApiTestCase(unittest.TestCase):
         })
         self.request(f"/api/vendas-rapidas/{cancelled['id']}/cancelar", 'POST',
                      {'login': 'admin', 'senha': 'senha-segura', 'motivo': 'Teste'})
-        _, old = self.request('/api/vendas-rapidas', 'POST', {
+        old = self.legacy_quick_sale({
             'descricao': 'Pedido antigo pendente', 'valor_vendido': 13, 'valor_pago': 0,
             'loja': 'Loja G1', 'data_venda': old_day,
         })
@@ -1415,7 +1439,7 @@ class ApiTestCase(unittest.TestCase):
             'data_pedido': old_day, 'valor_pago': 25, 'forma_pagamento': 'PIX',
             'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 50}],
         })
-        _, sale = self.request('/api/vendas-rapidas', 'POST', {
+        sale = self.legacy_quick_sale({
             'data_venda': old_day, 'descricao': 'Cópias', 'valor_vendido': 20,
             'valor_pago': 10, 'forma_pagamento': 'PIX', 'loja': 'Loja G1',
         })

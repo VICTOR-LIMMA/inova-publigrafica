@@ -577,7 +577,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/premium.css">
-<link rel="stylesheet" href="assets/css/requested-changes.css?v=20260930-6">
+<link rel="stylesheet" href="assets/css/requested-changes.css?v=20261001-1">
 <link rel="stylesheet" href="assets/css/financeiro.css?v=20260930-3">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -1689,6 +1689,7 @@
         const url = record ? `/api/${resource}/${encodeURIComponent(record.id)}` : `/api/${resource}`;
         await api(url, {method:record ? 'PUT' : 'POST', body:JSON.stringify(data)});
         if(resource === 'produtos') document.dispatchEvent(new Event('publigraf:products-changed'));
+        if(resource === 'clientes') document.dispatchEvent(new Event('publigraf:clients-changed'));
         showToast('Cadastro salvo com sucesso');
         catalogState.page=1; await showCatalog(resource);
       }catch{ showToast('Não foi possível salvar. Revise os dados informados.'); }
@@ -1720,6 +1721,7 @@
       if(button.dataset.action==='inactive' && confirm(`Inativar ${item.nome}?`)){
         item.ativo=false;
         await api(`/api/${resource}/${encodeURIComponent(item.id)}`, {method:'PUT',body:JSON.stringify(item)});
+        if(resource === 'clientes') document.dispatchEvent(new Event('publigraf:clients-changed'));
         showToast('Cadastro inativado'); await loadCatalog();
       }
       if(button.dataset.action==='delete' && confirm(`Excluir permanentemente ${item.nome}? Esta ação não poderá ser desfeita.`)){
@@ -1880,10 +1882,10 @@
 <script src="assets/js/order-control-info.js"></script>
 <script src="assets/js/vendor-document-lock.js?v=20260929-1"></script>
 <script src="assets/js/payment-entries.js?v=20260930-2"></script>
-<script src="assets/js/quick-sales.js?v=20260930-2"></script>
+<script src="assets/js/quick-sales.js?v=20261001-1"></script>
 <script src="assets/js/quick-sales-dashboard.js"></script>
 <script src="assets/js/product-autocomplete.js?v=20260928-2"></script>
-<script src="assets/js/client-autocomplete.js?v=20260930-1"></script>
+<script src="assets/js/client-autocomplete.js?v=20261001-1"></script>
 <script src="assets/js/document-pages.js"></script>
 <script src="assets/js/dashboard-goal.js?v=20260929-1"></script>
 <script src="assets/js/dashboard-drilldown.js?v=20260930-2"></script>

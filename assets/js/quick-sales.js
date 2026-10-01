@@ -19,7 +19,7 @@
     host.innerHTML='<div class="loading-state">Carregando vendas rápidas...</div>';
     try{
       const sales=await request('/api/vendas-rapidas');
-      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Total <b>${money(sale.valor_vendido)}</b></span><span>Valor pago <b>${money(sale.valor_pago)}</b></span>${!sale.cancelado_em&&Number(sale.saldo)>0?`<span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions"><button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
+      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Valor da venda <b>${money(sale.valor_vendido)}</b></span>${Number(sale.saldo)>0?`<span>Pago <b>${money(sale.valor_pago)}</b></span><span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions"><button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
     }catch(error){host.innerHTML=`<div class="empty-state">${escape(error.message)}</div>`}
   }
   function actionPanel(host, content){
@@ -146,23 +146,21 @@
     try{currentUser=await request('/api/auth/me')}
     catch(error){catalogView.innerHTML=`<section class="catalog-card">${escape(error.message)}</section>`;return}
     catalogView.innerHTML=`<section class="catalog-card">
-      <div class="catalog-head"><div><h2>Nova venda rápida</h2><p>Registre o total da venda e quanto o cliente pagou agora.</p></div></div>
+      <div class="catalog-head"><div><h2>Nova venda rápida</h2><p>Registre o valor pago integralmente na venda.</p></div></div>
       <form class="catalog-form" id="quickSaleForm">
         <div class="field full"><label for="quickDescription">Produto ou descrição</label><input class="form-control" id="quickDescription" name="descricao" required placeholder="Ex.: 10 cópias coloridas"></div>
         <input type="hidden" name="loja" value="Loja G1">
         <div class="field"><label for="quickSeller">Atendimento</label><input class="form-control" id="quickSeller" readonly></div>
         <div class="field"><label for="quickClientTrigger">Cliente</label><button class="quick-sale-selector" type="button" id="quickClientTrigger" aria-haspopup="dialog">Cliente Balcão</button></div>
-        <div class="field"><label for="quickTotal">Valor total da venda</label><input class="form-control" id="quickTotal" name="valor_vendido" type="number" min="0.01" step="0.01" required></div>
-        <div class="field"><label for="quickPaid">Valor pago agora</label><input class="form-control" id="quickPaid" name="valor_pago" type="number" min="0" step="0.01" value="0" required></div>
-        <div class="field"><label for="quickMethod">Forma de pagamento</label><select class="form-control" id="quickMethod" name="forma_pagamento">${methodsOptions()}</select><small>Obrigatória quando houver valor pago. Com R$ 0,00, a venda fica pendente.</small></div>
+        <div class="field"><label for="quickTotal">Valor da venda</label><input class="form-control" id="quickTotal" name="valor_vendido" type="number" min="0.01" step="0.01" required></div>
+        <div class="field"><label for="quickMethod">Forma de pagamento</label><select class="form-control" id="quickMethod" name="forma_pagamento" required>${methodsOptions()}</select><small>Selecione como o cliente pagou a venda.</small></div>
         <div class="field"><label for="quickDate">Data da venda</label><input class="form-control" id="quickDate" name="data_venda" type="date" value="${today()}" required></div>
         <div class="field full"><button class="btn btn-primary" type="submit">Registrar venda rápida</button></div>
       </form>
     </section><section class="catalog-card"><div class="catalog-head"><div><h2>Vendas rápidas registradas</h2><p>Esses lançamentos também aparecem separados no dashboard.</p></div></div><div id="quickSalesList"></div></section>`;
     const form=document.getElementById('quickSaleForm'),list=document.getElementById('quickSalesList');
     document.getElementById('quickSeller').value=currentUser.nome;
-    const paidInput=form.elements.namedItem('valor_pago'),methodInput=form.elements.namedItem('forma_pagamento');
-    paidInput.oninput=()=>{methodInput.required=Number(paidInput.value)>0;if(!methodInput.required)methodInput.value=''};
+    const methodInput=form.elements.namedItem('forma_pagamento');
     const firstDescription=document.getElementById('quickDescription');
     const descriptionField=firstDescription.closest('.field');
     const addItemButton=document.createElement('button');
@@ -195,14 +193,13 @@
         const data=Object.fromEntries(new FormData(form));
         const descriptions=[...form.querySelectorAll('#quickDescription,[data-quick-sale-extra]')].map(input=>input.value.trim()).filter(Boolean);
         if(!descriptions.length)throw Error('Informe ao menos um item.');
-        if(Number(data.valor_pago)>Number(data.valor_vendido))throw Error('O valor pago não pode ser maior que o total da venda.');
-        if(Number(data.valor_pago)>0&&!data.forma_pagamento){methodInput.required=true;methodInput.reportValidity();return}
+        if(!Number.isFinite(Number(data.valor_vendido))||Number(data.valor_vendido)<=0)throw Error('Informe um valor maior que zero.');
+        if(!data.forma_pagamento){methodInput.reportValidity();return}
         data.cliente_id=selectedClient.id;
         data.cliente_nome=selectedClient.nome;
         data.descricao=descriptions.join(' • ');
         await request('/api/vendas-rapidas',{method:'POST',body:JSON.stringify(data)});
         toast('Venda rápida registrada.');form.reset();
-        paidInput.oninput();
         form.querySelectorAll('.quick-sale-extra-item').forEach(field=>field.remove());
         form.elements.namedItem('data_venda').value=today();
         selectedClient={id:null,nome:'Cliente Balcão'};

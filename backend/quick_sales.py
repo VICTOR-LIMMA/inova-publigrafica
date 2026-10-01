@@ -27,7 +27,11 @@ class QuickSaleService:
         client = str(payload.get("cliente_nome") or "Cliente Balcão").strip()
         client_id = str(payload.get("cliente_id") or "").strip() or None
         value = self._amount(payload.get("valor_vendido"), "Valor vendido")
-        paid = self._amount(payload.get("valor_pago", 0), "Valor pago", allow_zero=True)
+        if "valor_pago" in payload:
+            informed_paid = self._amount(payload["valor_pago"], "Valor pago", allow_zero=True)
+            if informed_paid != value:
+                raise ValidationError("Venda rápida deve ser paga integralmente no ato.")
+        paid = value
         method = self._payment_method(payload.get("forma_pagamento"), paid)
         if not description:
             raise ValidationError("Informe a descrição do que foi vendido.")
@@ -35,8 +39,6 @@ class QuickSaleService:
             raise ValidationError("Informe um nome de cliente com até 120 caracteres.")
         if store not in STORES:
             raise ValidationError("Informe se a venda foi da Loja G1 ou do Quiosque.")
-        if paid > value:
-            raise ValidationError("O valor pago não pode ser maior que o valor vendido.")
         with database_connection(self.database_path) as connection:
             seller, seller_id = user["nome"], user["id"]
             if client_id:
@@ -62,8 +64,7 @@ class QuickSaleService:
                 VALUES (:id,:descricao,:valor_vendido,:valor_pago,:vendedor,:vendedor_id,:cliente_nome,:cliente_id,:usuario_id,:data_venda,:criado_em,:loja)""",
                 sale,
             )
-            if paid > 0:
-                self._insert_payment(connection, sale["id"], paid, method, user["id"])
+            self._insert_payment(connection, sale["id"], paid, method, user["id"])
         return {**sale, "saldo": round(value - paid, 2)}
 
     def list(self, query, user):
