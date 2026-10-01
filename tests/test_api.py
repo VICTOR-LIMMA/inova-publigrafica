@@ -1356,6 +1356,10 @@ class ApiTestCase(unittest.TestCase):
         })
         self.request(f"/api/vendas-rapidas/{quick['id']}/pagamentos", 'POST',
                      {'valor': 15, 'forma_pagamento': 'Link de pagamento'})
+        _, quick_details = self.request(f'/api/dashboard/detalhes?tipo=vendas_rapidas&inicio={today}&fim={today}')
+        payments = next(item['pagamentos'] for item in quick_details['itens'] if item['id'] == quick['id'])
+        self.assertEqual({payment['forma']: payment['valor'] for payment in payments},
+                         {'Dinheiro': 10, 'Link de pagamento': 15})
         _, cancelled = self.request('/api/vendas-rapidas', 'POST', {
             'descricao': 'Cancelada', 'valor_vendido': 9, 'valor_pago': 9,
             'loja': 'Loja G1', 'forma_pagamento': 'PIX', 'data_venda': today,

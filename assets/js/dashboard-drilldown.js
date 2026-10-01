@@ -136,11 +136,16 @@
       const secondary = received || type === 'receber'
         ? `<small>Valor do lançamento ${money(item.total)}</small>`
         : Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>`
-        : Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : '';
+        : type !== 'vendas_rapidas' && Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : '';
+      const quickPayments = type === 'vendas_rapidas'
+        ? (item.pagamentos || []).filter(payment => Number(payment.valor) > 0)
+          .map(payment => `<small class="quick-sale-payment-method">${money(payment.valor)} · ${escapeHtml(payment.forma || 'Forma não informada')}</small>`).join('')
+          || '<small class="quick-sale-payment-method">Sem pagamento registrado</small>'
+        : '';
       const statusControl = window.dashboardStatusControl?.(item) || '';
       const paymentDates = received && item.datas_pagamento?.length
         ? `<span>Pagamento: ${item.datas_pagamento.map(dateBR).join(', ')}</span>` : '';
-      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${paymentDates}${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(amount)}</strong>${secondary}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
+      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${paymentDates}${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(amount)}</strong>${secondary}${quickPayments}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
     }).join('');
     const amountKey = type === 'recebido' || type === 'pedidos_recebidos' ? 'valor_pago' : type === 'receber' ? 'saldo' : type === 'vendas' ? 'total' : '';
     const summary = type === 'orcamentos'
