@@ -14,7 +14,7 @@ from .payment_dates import document_payments, in_period as payment_in_period, pa
 FINAL_STATUSES = {"Entregue", "Entregue", "Cancelado"}
 DETAIL_TYPES = {
     "abertos", "em_producao", "prontos", "atrasados", "inova", "vendas",
-    "recebido", "receber", "vendas_rapidas", "saldo_total",
+    "recebido", "pedidos_recebidos", "receber", "vendas_rapidas", "saldo_total",
     "orcamentos", "orcamentos_aprovacao", "enviar_producao",
     "status_arte_final", "status_producao", "status_parcialmente_entregue",
     "status_disponivel_retirada", "status_entregue",
@@ -119,9 +119,17 @@ class DashboardDetailsService:
             items = [item for item in orders if item["prazo_entrega"] and item["prazo_entrega"] < today and item["status"] not in FINAL_STATUSES]
         elif detail_type == "vendas":
             items = [item for item in orders if in_period(item)]
-        elif detail_type == "recebido":
+        elif detail_type in {"recebido", "pedidos_recebidos"}:
             items = []
-            for item in orders + quick:
+            sources = orders + quick if detail_type == "recebido" else orders
+            if detail_type == "pedidos_recebidos":
+                loja = str(query.get("loja", [""])[0] or "")
+                vendedor = str(query.get("vendedor", [""])[0] or "")
+                sources = [item for item in sources if item["origem"] != "pedido_estruturado" or (
+                    (not loja or item["loja_id"] == loja)
+                    and (not vendedor or item["vendedor_id"] == vendedor)
+                )]
+            for item in sources:
                 if item["status"] == "Cancelado":
                     continue
                 payments = [payment for payment in item["pagamentos"] if payment_in_period(payment["data"], start, end)]
@@ -148,7 +156,7 @@ class DashboardDetailsService:
         else:  # saldo_total
             items = [item for item in orders if in_period(item)] + [item for item in quick if in_period(item)]
 
-        if detail_type == "recebido":
+        if detail_type in {"recebido", "pedidos_recebidos"}:
             items.sort(key=lambda item: (item["datas_pagamento"][-1], str(item.get("numero") or "")), reverse=True)
         elif detail_type == "orcamentos":
             items.sort(key=lambda item: (item["data"], str(item.get("numero") or "")), reverse=True)

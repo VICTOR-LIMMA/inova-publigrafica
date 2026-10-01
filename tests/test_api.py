@@ -942,7 +942,7 @@ class ApiTestCase(unittest.TestCase):
         _, expected = self.request(f'/api/dashboard?{period}')
         self.assertEqual((expected['pedidos_total'], expected['orcamentos_total'],
                           expected['valor_pedidos_total'], expected['vendas_rapidas_total']),
-                         (3, 2, 120, 20))
+                         (3, 2, 15, 20))
         keys = ('pedidos_total', 'valor_pedidos_total', 'orcamentos_total',
                 'valor_orcamentos_total', 'vendas_rapidas_total', 'total_vendido',
                 'valores_a_receber', 'por_status')
@@ -1021,7 +1021,7 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual((dashboard['pedidos_total'], dashboard['enviar_producao']), (1, 1))
         self.assertEqual((dashboard['valor_pedidos_total'], dashboard['vendas_rapidas_total'],
                           dashboard['total_vendido'], dashboard['pago_total'],
-                          dashboard['valores_a_receber']), (100, 20, 60, 60, 60))
+                          dashboard['valores_a_receber']), (40, 20, 60, 60, 60))
         self.assertEqual(dashboard['vendas_por_dia'], [{'data': today, 'total': 60}])
         _, budget_details = self.request(f'/api/dashboard/detalhes?tipo=orcamentos_aprovacao&{period}')
         self.assertEqual([item['id'] for item in budget_details['itens']], ['orcamento-pendente'])
@@ -1032,6 +1032,9 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual([item['id'] for item in send_details['itens']], ['pedido-enviar-producao'])
         _, paid_details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
         self.assertEqual(len(paid_details['itens']), 2)
+        _, order_receipts = self.request(f'/api/dashboard/detalhes?tipo=pedidos_recebidos&{period}')
+        self.assertEqual([(item['id'], item['valor_pago']) for item in order_receipts['itens']],
+                         [('pedido-enviar-producao', 40)])
         _, filtered = self.request(f'/api/dashboard?{period}&status=Arte-Final')
         self.assertEqual((filtered['valor_pedidos_total'], filtered['total_vendido'],
                           filtered['valores_a_receber']), (0, 20, 60))
@@ -1090,7 +1093,7 @@ class ApiTestCase(unittest.TestCase):
         dashboard = self.request('/api/dashboard')[1]
         self.assertEqual((dashboard['orcamentos_total'], dashboard['valor_orcamentos_total']), (0, 0))
         self.assertEqual((dashboard['pedidos_total'], dashboard['valor_pedidos_total'],
-                          dashboard['total_vendido'], dashboard['valores_a_receber']), (1, 140, 0, 140))
+                          dashboard['total_vendido'], dashboard['valores_a_receber']), (1, 0, 0, 140))
         _, budgets = self.request('/api/dashboard/detalhes?tipo=orcamentos')
         _, orders = self.request('/api/dashboard/detalhes?tipo=vendas')
         self.assertEqual(budgets['itens'], [])
@@ -1121,15 +1124,18 @@ class ApiTestCase(unittest.TestCase):
 
         def check(expected_paid, expected_pending):
             _, dashboard = self.request(f'/api/dashboard?{period}')
-            self.assertEqual((dashboard['pedidos_total'], dashboard['valor_pedidos_total']), (2, 200))
+            self.assertEqual((dashboard['pedidos_total'], dashboard['valor_pedidos_total']),
+                             (2, expected_paid))
             self.assertEqual((dashboard['total_vendido'], dashboard['pago_total'],
                               dashboard['valores_a_receber']),
                              (expected_paid, expected_paid, expected_pending))
             self.assertEqual(dashboard['vendas_por_dia'], [{'data': today, 'total': expected_paid}])
             _, orders = self.request(f'/api/dashboard/detalhes?tipo=vendas&{period}')
+            _, order_receipts = self.request(f'/api/dashboard/detalhes?tipo=pedidos_recebidos&{period}')
             _, received = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
             _, pending = self.request(f'/api/dashboard/detalhes?tipo=receber&{period}')
             self.assertEqual(sum(item['total'] for item in orders['itens']), 200)
+            self.assertEqual(sum(item['valor_pago'] for item in order_receipts['itens']), expected_paid)
             self.assertEqual(sum(item['valor_pago'] for item in received['itens']), expected_paid)
             self.assertEqual(sum(item['saldo'] for item in pending['itens']), expected_pending)
 
@@ -1421,10 +1427,13 @@ class ApiTestCase(unittest.TestCase):
             period = f'inicio={day}&fim={day}'
             _, dashboard = self.request(f'/api/dashboard?{period}')
             self.assertEqual((dashboard['valor_pedidos_total'], dashboard['total_vendido'],
-                              dashboard['valores_a_receber']), (gross, receipt, 0))
+                              dashboard['valores_a_receber']), (receipt, receipt, 0))
             self.assertEqual(dashboard['vendas_por_dia'], [{'data': day, 'total': receipt}])
             _, details = self.request(f'/api/dashboard/detalhes?tipo=recebido&{period}')
             self.assertEqual((details['itens'][0]['valor_pago'], details['itens'][0]['datas_pagamento']),
+                             (receipt, [day]))
+            _, order_receipts = self.request(f'/api/dashboard/detalhes?tipo=pedidos_recebidos&{period}')
+            self.assertEqual((order_receipts['itens'][0]['valor_pago'], order_receipts['itens'][0]['datas_pagamento']),
                              (receipt, [day]))
             _, report = self.request(f'/api/financeiro?{period}')
             self.assertEqual((report['resumo']['valor_pedidos'], report['resumo']['recebido']),
@@ -1460,7 +1469,10 @@ class ApiTestCase(unittest.TestCase):
             report = self.request(f'/api/financeiro?{period}')[1]
             self.assertEqual((dashboard['total_vendido'], report['resumo']['recebido']), (35, 35))
             self.assertEqual((dashboard['valor_pedidos_total'], dashboard['vendas_rapidas_total']),
-                             (50, 20) if day == old_day else (0, 0))
+                             (25, 20) if day == old_day else (25, 0))
+            _, order_receipts = self.request(f'/api/dashboard/detalhes?tipo=pedidos_recebidos&{period}')
+            self.assertEqual([(item['id'], item['valor_pago'], item['datas_pagamento'])
+                              for item in order_receipts['itens']], [(order['id'], 25, [day])])
             self.assertEqual((report['resumo']['valor_pedidos'], report['resumo']['valor_vendas_rapidas']),
                              (50, 20) if day == old_day else (0, 0))
 

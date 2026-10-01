@@ -287,8 +287,10 @@ class DashboardService:
                         result["vendas_dia"] += payment["valor"]
             result["vendas_rapidas_recebido"] += amount
             add_seller(amount, sale["vendedor_id"] or sale["vendedor"], sale["usuario_id"])
-        result["valor_pedidos_total"] = result["vendas_mes"]
-        result["saldo_total"] = result["valor_pedidos_total"] + result["vendas_rapidas_total"]
+        # O cartão monetário de pedidos acompanha os recebimentos do período,
+        # inclusive parcelas de pedidos criados em datas anteriores.
+        result["valor_pedidos_total"] = round(result["recebido_mes"], 2)
+        result["saldo_total"] = result["vendas_mes"] + result["vendas_rapidas_total"]
         result["pago_total"] = result["recebido_mes"] + result["vendas_rapidas_recebido"]
         result["total_vendido"] = result["pago_total"]
 

@@ -41,7 +41,8 @@
     if (!grid) return;
     grid.querySelectorAll('.dash-card').forEach(card => {
       const label = card.querySelector('b')?.textContent.trim();
-      const type = mapping[label];
+      const type = label === 'Pedidos' && card.closest('.dashboard-finance-grid')
+        ? 'pedidos_recebidos' : mapping[label];
       if (!type || card.dataset.dashboardDetail === type) return;
       card.dataset.dashboardDetail = type;
       card.classList.add('dash-card-clickable');
@@ -72,7 +73,7 @@
     section.dataset.metricTitle = title;
     document.querySelectorAll('.dash-card-clickable.is-selected').forEach(card => card.classList.remove('is-selected'));
     document.querySelector(`.dash-card[data-dashboard-detail="${CSS.escape(type)}"]`)?.classList.add('is-selected');
-    section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${type === 'orcamentos' ? 'Todos os orçamentos salvos, de qualquer data.' : type === 'receber' ? 'Todos os valores pendentes, de qualquer data.' : persistentTypes.has(type) ? 'Todos os pedidos nesta etapa, de qualquer data.' : 'Pedidos e lançamentos que compõem este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
+    section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>${type === 'orcamentos' ? 'Todos os orçamentos salvos, de qualquer data.' : type === 'receber' ? 'Todos os valores pendentes, de qualquer data.' : type === 'pedidos_recebidos' ? 'Pagamentos de pedidos no período selecionado.' : persistentTypes.has(type) ? 'Todos os pedidos nesta etapa, de qualquer data.' : 'Pedidos e lançamentos que compõem este indicador.'}</p></div><button type="button" class="mini-btn" id="closeMetricDetails" aria-label="Fechar lista">Fechar</button></div><div class="loading-state">Carregando detalhes...</div>`;
     section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
       const query = new URLSearchParams(dashboardQuery);
@@ -130,17 +131,18 @@
           ? '<button type="button" class="mini-btn" data-open-quick-sales>Vendas rápidas</button>'
           : '<span class="metric-detail-static">Pedido registrado</span>';
       const documentName = item.origem === 'orcamento' ? 'Orçamento' : 'Pedido';
-      const amount = type === 'recebido' ? item.valor_pago : type === 'receber' ? item.saldo : item.total;
-      const secondary = type === 'recebido' || type === 'receber'
+      const received = type === 'recebido' || type === 'pedidos_recebidos';
+      const amount = received ? item.valor_pago : type === 'receber' ? item.saldo : item.total;
+      const secondary = received || type === 'receber'
         ? `<small>Valor do lançamento ${money(item.total)}</small>`
         : Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>`
         : Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : '';
       const statusControl = window.dashboardStatusControl?.(item) || '';
-      const paymentDates = type === 'recebido' && item.datas_pagamento?.length
+      const paymentDates = received && item.datas_pagamento?.length
         ? `<span>Pagamento: ${item.datas_pagamento.map(dateBR).join(', ')}</span>` : '';
       return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${paymentDates}${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values"><strong>${money(amount)}</strong>${secondary}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
     }).join('');
-    const amountKey = type === 'recebido' ? 'valor_pago' : type === 'receber' ? 'saldo' : type === 'vendas' ? 'total' : '';
+    const amountKey = type === 'recebido' || type === 'pedidos_recebidos' ? 'valor_pago' : type === 'receber' ? 'saldo' : type === 'vendas' ? 'total' : '';
     const summary = type === 'orcamentos'
       ? `${items.length} ${items.length === 1 ? 'orçamento' : 'orçamentos'} · ${money(items.reduce((total, item) => total + Number(item.total || 0), 0))} · todas as datas`
       : amountKey && items.length ? `${items.length} ${items.length === 1 ? 'lançamento' : 'lançamentos'} · ${money(items.reduce((total, item) => total + Number(item[amountKey] || 0), 0))}${type === 'receber' ? ' · todas as datas' : ''}`
