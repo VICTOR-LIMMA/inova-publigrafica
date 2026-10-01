@@ -79,8 +79,10 @@ class RecordService:
                     previous_document = json.loads(existing["dados_json"])
                 except (TypeError, ValueError, json.JSONDecodeError):
                     previous_document = {}
-                if previous_document.get("tipo") == "Orçamento" and data.get("tipo") == "Pedido":
-                    raise ValidationError("Use a conversão de orçamento para criar o pedido.")
+                if previous_document.get("tipo") in {"Orçamento", "Pedido"} and data.get("tipo") != previous_document["tipo"]:
+                    if previous_document["tipo"] == "Orçamento" and data.get("tipo") == "Pedido":
+                        raise ValidationError("Use a conversão de orçamento para criar o pedido.")
+                    raise ValidationError("O tipo de um documento salvo não pode ser alterado.")
                 if actor and actor.get("perfil") == "vendedor":
                     self._validate_vendor_document_update(previous_document, data)
             if category == "documento":
@@ -115,6 +117,11 @@ class RecordService:
                 if existing["categoria"] != category:
                     raise ValidationError("O registro não pode mudar de categoria.")
                 if str(existing["numero"]) != str(number):
+                    raise ValidationError("O número de um registro existente não pode ser alterado.")
+                if category == "documento" and any(
+                    data.get(field) not in (None, "") and str(data[field]) != str(existing["numero"])
+                    for field in ("numero", "number")
+                ):
                     raise ValidationError("O número de um registro existente não pode ser alterado.")
                 must_check_duplicate = self._sequence_type(category, existing["dados_json"]) != sequence_type
 
@@ -386,58 +393,21 @@ class RecordService:
     @staticmethod
     def _validate_vendor_document_update(previous: dict[str, Any], incoming: dict[str, Any]) -> None:
         if previous.get("tipo") == "Orçamento":
-            protected_budget = (
-                "numero", "number", "tipo", "data", "loja", "cliente", "items", "itens",
-                "descReais", "descPerc", "subtotal", "total", "validade", "formaPagamento",
-                "prazoEntrega", "valorPago", "valorRestante", "pagamentos", "criadoPor",
-            )
-            if any(previous.get(field) != incoming.get(field) for field in protected_budget):
-                raise ValidationError("Atendentes podem alterar apenas o status e o motivo da recusa de orçamentos salvos.")
-            if incoming.get("status") not in {"Aguardando aprovação", "Aprovado", "Recusado"}:
+            # O orçamento continua editável por toda a equipe. Número, tipo,
+            # autoria e atendimento original são preservados no fluxo de save.
+            if incoming.get("tipo") != "Orçamento":
+                raise ValidationError("Use a conversão de orçamento para criar o pedido.")
+            if (incoming.get("status") not in {"Aguardando aprovação", "Aprovado", "Recusado"}
+                    and incoming.get("status") != previous.get("status")):
                 raise ValidationError("Status de orçamento inválido.")
             return
-        protected = (
-            "numero", "number", "tipo", "data", "loja", "cliente", "descReais", "descPerc",
-            "subtotal", "total", "validade", "formaPagamento", "criadoPor",
-        )
-        if any(previous.get(field) != incoming.get(field) for field in protected):
-            raise ValidationError("Vendedores podem alterar somente o status e o valor pago de pedidos já lançados.")
-        RecordService._validate_vendor_item_delivery_status(previous.get("items"), incoming.get("items"))
-        if str(incoming.get("status", "")) not in ORDER_STATUSES:
+        # Pedidos também podem receber novos itens e ajustes. A validação de
+        # pagamentos em _apply_payment_state impede alterações no histórico.
+        if previous.get("tipo") == "Pedido" and incoming.get("tipo") != "Pedido":
+            raise ValidationError("O tipo de um pedido salvo não pode ser alterado.")
+        if (str(incoming.get("status", "")) not in ORDER_STATUSES
+                and incoming.get("status") != previous.get("status")):
             raise ValidationError("Status de pedido inválido.")
-        total = RecordService._payment_number(previous.get("total", 0))
-        previous_payments = RecordService._payments(previous, allow_legacy=True)
-        legacy_unchanged = incoming.get("pagamentos") is None and incoming.get("valorPago") == previous.get("valorPago")
-        incoming_payments = RecordService._payments(incoming, allow_legacy=legacy_unchanged,
-                                                    previous=previous_payments)
-        if incoming_payments[:len(previous_payments)] != previous_payments:
-            raise ValidationError("Pagamentos já registrados não podem ser alterados.")
-        paid = sum(payment["valor"] for payment in incoming_payments)
-        if paid < 0 or paid > total:
-            raise ValidationError("O valor pago deve estar entre zero e o total do pedido.")
-        incoming["pagamentos"] = incoming_payments
-        incoming["valorPago"] = paid
-        incoming["valorRestante"] = max(0, total - paid)
-
-    @staticmethod
-    def _validate_vendor_item_delivery_status(previous_items: Any, incoming_items: Any) -> None:
-        """Permite ao vendedor registrar somente a entrega de cada item do pedido."""
-        if not isinstance(previous_items, list) or not isinstance(incoming_items, list):
-            raise ValidationError("Itens do pedido inválidos.")
-        if len(previous_items) != len(incoming_items):
-            raise ValidationError("Vendedores não podem adicionar ou remover itens de pedidos já lançados.")
-        allowed_statuses = {"Pendente", "Disponível para Retirada", "Entregue"}
-        for previous, incoming in zip(previous_items, incoming_items):
-            if not isinstance(previous, dict) or not isinstance(incoming, dict):
-                raise ValidationError("Itens do pedido inválidos.")
-            previous_content = {key: value for key, value in previous.items() if key != "entregaStatus"}
-            incoming_content = {key: value for key, value in incoming.items() if key != "entregaStatus"}
-            if previous_content != incoming_content:
-                raise ValidationError("Vendedores podem alterar somente a situação de entrega de cada item.")
-            status = str(incoming.get("entregaStatus") or "Pendente")
-            if status not in allowed_statuses:
-                raise ValidationError("Situação de entrega do item inválida.")
-            incoming["entregaStatus"] = status
 
     @staticmethod
     def _apply_partial_delivery_status(document: dict[str, Any]) -> None:

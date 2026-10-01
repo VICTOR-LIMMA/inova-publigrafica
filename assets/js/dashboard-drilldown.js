@@ -115,6 +115,13 @@
       section.querySelectorAll('[data-open-quick-sales]').forEach(button => {
         button.onclick = () => document.querySelector('.sidebar-nav [data-tab="vendas-rapidas"]')?.click();
       });
+      section.querySelectorAll('[data-cancel-quick-sale]').forEach(button => {
+        button.onclick = async () => {
+          if (await window.confirmQuickSaleCancellation?.(button.dataset.cancelQuickSale)) {
+            document.getElementById('dashApply')?.click();
+          }
+        };
+      });
     } catch (_) {
       section.innerHTML = `<div class="metric-details-head"><div><h3>${escapeHtml(title)}</h3><p>Pedidos e lançamentos que compõem este indicador.</p></div><button type="button" class="mini-btn" id="closeMetricDetails">Fechar</button></div><div class="dash-empty">Não foi possível carregar os detalhes agora.</div>`;
       section.querySelector('#closeMetricDetails').onclick = () => section.remove();
@@ -128,7 +135,7 @@
         : item.origem === 'documento'
         ? `<button type="button" class="mini-btn" data-open-dashboard-document="${escapeHtml(item.numero)}">Abrir pedido</button>`
         : item.origem === 'venda_rapida'
-          ? '<button type="button" class="mini-btn" data-open-quick-sales>Vendas rápidas</button>'
+          ? `<button type="button" class="mini-btn" data-open-quick-sales>Vendas rápidas</button>${type === 'vendas_rapidas' ? `<button type="button" class="mini-btn danger" data-cancel-quick-sale="${escapeHtml(item.id)}">Cancelar venda</button>` : ''}`
           : '<span class="metric-detail-static">Pedido registrado</span>';
       const documentName = item.origem === 'orcamento' ? 'Orçamento' : 'Pedido';
       const received = type === 'recebido' || type === 'pedidos_recebidos';

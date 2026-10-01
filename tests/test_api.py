@@ -156,15 +156,45 @@ class ApiTestCase(unittest.TestCase):
         changed = dict(saved, status='Recusado', motivoRecusa='Prazo')
         _, saved = self.request('/api/documentos', 'POST', changed)
         self.assertEqual(saved['motivoRecusa'], 'Prazo')
-        with self.assertRaises(HTTPError) as error:
-            self.request('/api/documentos', 'POST', dict(saved, total=1))
-        self.assertEqual(error.exception.code, 400)
+        _, saved = self.request('/api/documentos', 'POST', dict(saved, total=1))
+        self.assertEqual(saved['total'], 1)
 
         _, approved = self.request('/api/documentos', 'POST', dict(saved, status='Aprovado'))
         self.assertNotIn('motivoRecusa', approved)
         _, history = self.request('/api/documentos')
         self.assertEqual(history[0]['status'], 'Aprovado')
         self.assertNotIn('motivoRecusa', history[0])
+
+    def test_atendentes_podem_editar_orcamento_de_outro_usuario(self):
+        first_id = self.auth.create_user('Isaac', 'isaac.orcamento', 'senha-segura', 'vendedor')
+        self.auth.create_user('Jefferson', 'jefferson.orcamento', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('isaac.orcamento', 'senha-segura')
+        budget = self.document('orcamento-em-andamento')
+        budget.pop('numero')
+        budget.update({
+            'tipo': 'Orçamento', 'status': 'Aguardando aprovação',
+            'cliente': {'nome': 'Cliente original'},
+            'items': [{'desc': 'Banner', 'qtd': 1, 'valor': 30}],
+            'subtotal': 30, 'total': 30,
+        })
+        _, original = self.request('/api/documentos', 'POST', budget)
+        self.assertEqual(original['criadoPor']['id'], first_id)
+
+        self.token, _ = self.auth.login('jefferson.orcamento', 'senha-segura')
+        revised = dict(original, cliente={'nome': 'Cliente atualizado', 'vendedor': 'Jefferson'},
+                       items=[*original['items'], {'desc': 'Adesivo', 'qtd': 2, 'valor': 10}],
+                       subtotal=50, total=45, descReais=5)
+        _, saved = self.request('/api/documentos', 'POST', revised)
+        self.assertEqual((saved['id'], saved['number'], saved['total'], len(saved['items'])),
+                         (original['id'], original['number'], 45, 2))
+        self.assertEqual(saved['cliente'], {'nome': 'Cliente atualizado', 'vendedor': 'Isaac'})
+        self.assertEqual(saved['criadoPor'], original['criadoPor'])
+        _, documents = self.request('/api/documentos')
+        self.assertEqual(len(documents), 1)
+        self.assertEqual(documents[0]['items'][1]['desc'], 'Adesivo')
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos', 'POST', {**saved, 'number': '000123'})
+        self.assertEqual(error.exception.code, 400)
 
     def test_numero_do_pedido_e_criado_somente_quando_salva(self):
         deadline = (date.today() + timedelta(days=2)).isoformat()
@@ -1310,17 +1340,33 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(error.exception.code, 400)
         _, payments = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos")
         self.assertEqual((len(payments), payments[0]['valor']), (1, 25))
+        administrator_token = self.token
+        self.auth.create_user('Atendente', 'atendente.cancela', 'senha-segura', 'vendedor')
+        self.token, _ = self.auth.login('atendente.cancela', 'senha-segura')
+        with self.assertRaises(HTTPError) as error:
+            self.request(f"/api/vendas-rapidas/{sale['id']}/cancelar", 'POST',
+                         {'login': 'admin', 'senha': 'senha-incorreta', 'motivo': 'Lançamento errado'})
+        self.assertEqual(error.exception.code, 403)
         _, cancelled = self.request(
             f"/api/vendas-rapidas/{sale['id']}/cancelar", 'POST',
             {'login': 'admin', 'senha': 'senha-segura', 'motivo': 'Correção de lançamento'},
         )
         self.assertTrue(cancelled['cancelado_em'])
+        self.assertEqual(cancelled['motivo_cancelamento'], 'Correção de lançamento')
         day = date.today().isoformat()
         _, dashboard = self.request(f'/api/dashboard?inicio={day}&fim={day}')
         self.assertEqual(dashboard['vendas_rapidas_total'], 0)
         self.assertFalse(dashboard['vendas_rapidas'])
         self.assertEqual(dashboard['saldo_total'], 0)
+        self.assertEqual(dashboard['total_vendido'], 0)
         self.assertEqual(dashboard['valores_a_receber'], 0)
+        _, details = self.request(f'/api/dashboard/detalhes?tipo=vendas_rapidas&inicio={day}&fim={day}')
+        self.assertEqual(details['itens'], [])
+        self.token = administrator_token
+        _, report = self.request(f'/api/financeiro?inicio={day}&fim={day}')
+        self.assertEqual((report['resumo']['valor_vendas_rapidas'], report['resumo']['recebido']), (0, 0))
+        _, history = self.request('/api/vendas-rapidas')
+        self.assertTrue(history[0]['cancelado_em'])
 
 
     def test_administrador_cadastra_e_lista_usuarios(self):
@@ -1677,23 +1723,36 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(converted['cliente']['vendedor'], 'Administrador')
 
 
-    def test_vendedor_edita_apenas_status_e_valor_pago_do_pedido(self):
+    def test_atendente_edita_pedido_e_preserva_pagamentos_anteriores(self):
         payload = self.document('pedido-restrito')
         payload.update({'tipo': 'Pedido', 'status': 'Arte-Final', 'prazoEntrega': date.today().isoformat(), 'total': 100, 'valorPago': 0, 'valorRestante': 100, 'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 100, 'entregaStatus': 'Pendente'}]})
         _, document = self.request('/api/documentos', 'POST', payload)
         self.auth.create_user('Vendedor', 'vendedor.edicao', 'senha-segura', 'vendedor')
         self.token, _ = self.auth.login('vendedor.edicao', 'senha-segura')
-        forbidden = dict(document)
-        forbidden['cliente'] = {'nome': 'Cliente alterado'}
-        with self.assertRaises(HTTPError) as error:
-            self.request('/api/documentos', 'POST', forbidden)
-        self.assertEqual(error.exception.code, 400)
-        allowed = dict(document)
-        allowed.update({'status': 'Disponível para Retirada', 'valorPago': 40, 'valorRestante': 60, 'pagamentos': [{'valor': 40, 'forma': 'PIX'}], 'items': [{'desc': 'Cartão de visita', 'qtd': 1, 'valor': 100, 'entregaStatus': 'Entregue'}]})
+        edited = dict(document, cliente={'nome': 'Cliente alterado', 'vendedor': 'Vendedor'},
+                      items=[*document['items'], {'desc': 'Adesivo', 'qtd': 1, 'valor': 20, 'entregaStatus': 'Pendente'}],
+                      subtotal=120, total=120)
+        _, updated = self.request('/api/documentos', 'POST', edited)
+        self.assertEqual((updated['number'] if 'number' in updated else updated['numero'],
+                          updated['total'], updated['valorRestante'], len(updated['items'])),
+                         ('000001', 120, 120, 2))
+        self.assertEqual(updated['cliente']['nome'], 'Cliente alterado')
+        self.assertEqual(updated['cliente']['vendedor'], 'Administrador')
+        self.assertEqual(updated['criadoPor'], document['criadoPor'])
+        allowed = dict(updated)
+        allowed.update({'status': 'Disponível para Retirada', 'valorPago': 40, 'valorRestante': 80,
+                        'pagamentos': [{'valor': 40, 'forma': 'PIX'}],
+                        'items': [{**item, 'entregaStatus': 'Entregue'} for item in updated['items']]})
         _, saved = self.request('/api/documentos', 'POST', allowed)
         self.assertEqual(saved['status'], 'Disponível para Retirada')
-        self.assertEqual(saved['valorRestante'], 60)
+        self.assertEqual(saved['valorRestante'], 80)
         self.assertEqual(saved['items'][0]['entregaStatus'], 'Entregue')
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos', 'POST', dict(saved, total=30))
+        self.assertEqual(error.exception.code, 400)
+        with self.assertRaises(HTTPError) as error:
+            self.request('/api/documentos', 'POST', dict(saved, pagamentos=[{'valor': 40, 'forma': 'Dinheiro'}]))
+        self.assertEqual(error.exception.code, 400)
 
     def test_pedido_fica_parcialmente_entregue_quando_so_parte_dos_itens_e_entregue(self):
         payload = self.document('pedido-entrega-parcial')

@@ -18,7 +18,7 @@
   async function renderList(host){
     host.innerHTML='<div class="loading-state">Carregando vendas rápidas...</div>';
     try{
-      const sales=await request('/api/vendas-rapidas');
+      const sales=(await request('/api/vendas-rapidas')).filter(sale=>!sale.cancelado_em);
       host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Valor da venda <b>${money(sale.valor_vendido)}</b></span>${Number(sale.saldo)>0?`<span>Pago <b>${money(sale.valor_pago)}</b></span><span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions"><button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
     }catch(error){host.innerHTML=`<div class="empty-state">${escape(error.message)}</div>`}
   }
@@ -38,10 +38,33 @@
       actionPanel(host,`<h2>Pagamentos da venda rápida</h2><div class="payment-list">${rows}</div>`).scrollIntoView({block:'nearest'});
     }catch(error){toast(error.message)}
   }
-  function showCancel(saleId, host){
-    const panel=actionPanel(host,`<div class="catalog-head"><div><h2>Cancelar venda rápida</h2><p>O cancelamento mantém o histórico e exige autorização pontual de administrador.</p></div></div><form class="catalog-form" id="quickCancelForm"><div class="field"><label for="quickCancelLogin">Login do administrador</label><input id="quickCancelLogin" name="login" autocomplete="username" required></div><div class="field"><label for="quickCancelPassword">Senha do administrador</label><input id="quickCancelPassword" name="senha" type="password" autocomplete="current-password" required></div><div class="field full"><label for="quickCancelReason">Motivo do cancelamento</label><textarea id="quickCancelReason" name="motivo" required></textarea></div><div class="field full"><button class="btn btn-danger" type="submit">Confirmar cancelamento da venda</button></div></form>`);
-    panel.querySelector('form').onsubmit=async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;try{await request(`/api/vendas-rapidas/${encodeURIComponent(saleId)}/cancelar`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)))});toast('Venda rápida cancelada.');panel.remove();await renderList(host)}catch(error){toast(error.message)}finally{button.disabled=false}};
+  function showCancel(saleId){
+    let dialog=document.getElementById('quickCancelDialog');
+    if(!dialog){
+      dialog=document.createElement('dialog');dialog.id='quickCancelDialog';dialog.className='quick-client-dialog';
+      dialog.innerHTML=`<h2>Cancelar venda rápida</h2><p>Esta venda sairá dos totais e do financeiro. Informe as credenciais de um administrador para confirmar.</p><form class="catalog-form" id="quickCancelForm"><div class="field full"><label for="quickCancelLogin">Login do administrador</label><input class="form-control" id="quickCancelLogin" name="login" autocomplete="username" required></div><div class="field full"><label for="quickCancelPassword">Senha do administrador</label><input class="form-control" id="quickCancelPassword" name="senha" type="password" autocomplete="current-password" required></div><div class="field full"><label for="quickCancelReason">Motivo do cancelamento</label><textarea class="form-control" id="quickCancelReason" name="motivo" required></textarea></div><p class="quick-client-error field full" role="alert" hidden></p><div class="field full quick-client-actions"><button type="button" class="btn" data-dismiss>Voltar</button><button class="btn btn-danger" type="submit">Confirmar cancelamento</button></div></form>`;
+      document.body.append(dialog);
+    }
+    const form=dialog.querySelector('form'),feedback=dialog.querySelector('.quick-client-error');
+    form.reset();feedback.hidden=true;form.querySelector('[type="submit"]').disabled=false;
+    return new Promise(resolve=>{
+      let finished=false;
+      const finish=cancelled=>{if(finished)return;finished=true;dialog.close();resolve(cancelled)};
+      form.querySelector('[data-dismiss]').onclick=()=>finish(false);
+      dialog.oncancel=event=>{event.preventDefault();finish(false)};
+      dialog.onclose=()=>{if(!finished){finished=true;resolve(false)}};
+      form.onsubmit=async event=>{
+        event.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;
+        try{
+          await request(`/api/vendas-rapidas/${encodeURIComponent(saleId)}/cancelar`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+          toast('Venda rápida cancelada.');finish(true);
+        }catch(error){feedback.textContent=error.message;feedback.hidden=false}
+        finally{button.disabled=false}
+      };
+      dialog.showModal();form.querySelector('[name="login"]').focus();
+    });
   }
+  window.confirmQuickSaleCancellation=showCancel;
   async function showReceive(saleId, host){
     const sales=await request('/api/vendas-rapidas');const sale=sales.find(item=>item.id===saleId);if(!sale)return;
     const panel=actionPanel(host,`<div class="catalog-head"><div><h2>Receber valor restante</h2><p>Saldo atual: <strong>${money(sale.saldo)}</strong></p></div></div><form class="catalog-form" id="quickReceiveForm"><div class="field"><label for="quickReceiveValue">Valor recebido</label><input id="quickReceiveValue" name="valor" type="number" min="0.01" max="${sale.saldo}" step="0.01" value="${sale.saldo}" required></div><div class="field"><label for="quickReceiveMethod">Forma de pagamento</label><select id="quickReceiveMethod" name="forma_pagamento" required>${methodsOptions()}</select></div><div class="field full"><button class="btn btn-primary" type="submit">Registrar pagamento</button></div></form>`);
@@ -207,7 +230,7 @@
         await renderList(list);
       }catch(error){toast(error.message)}finally{button.disabled=false}
     };
-    list.onclick=event=>{const receive=event.target.closest('[data-receive-quick]'),cancel=event.target.closest('[data-cancel-quick]'),payments=event.target.closest('[data-payments-quick]');if(receive)showReceive(receive.dataset.receiveQuick,list);if(cancel)showCancel(cancel.dataset.cancelQuick,list);if(payments)showPayments(payments.dataset.paymentsQuick,list)};
+    list.onclick=event=>{const receive=event.target.closest('[data-receive-quick]'),cancel=event.target.closest('[data-cancel-quick]'),payments=event.target.closest('[data-payments-quick]');if(receive)showReceive(receive.dataset.receiveQuick,list);if(cancel)showCancel(cancel.dataset.cancelQuick).then(done=>{if(done)renderList(list)});if(payments)showPayments(payments.dataset.paymentsQuick,list)};
     await renderList(list);
   };
 })();
