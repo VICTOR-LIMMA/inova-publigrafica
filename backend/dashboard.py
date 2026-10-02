@@ -63,13 +63,6 @@ class DashboardService:
             where.append("data_pedido <= ?")
             args.append(fim)
         sql_where = " WHERE " + " AND ".join(where) if where else ""
-        receipt_where = list(scope_where)
-        receipt_args = list(scope_args)
-        if status_filter:
-            receipt_where.append("status = ?")
-            receipt_args.append(status_filter)
-        receipt_sql_where = " WHERE " + " AND ".join(receipt_where) if receipt_where else ""
-
         quick_scope_where, quick_scope_args = ["cancelado_em IS NULL"], []
         if loja:
             quick_scope_where.append("loja = ?")
@@ -103,7 +96,7 @@ class DashboardService:
             receipt_order_rows = connection.execute(
                 "SELECT pedidos.*, (SELECT usuario_id FROM historico_pedidos "
                 "WHERE pedido_id = pedidos.id AND acao = 'criação do pedido' LIMIT 1) "
-                "AS criador_historico FROM pedidos" + receipt_sql_where, receipt_args,
+                "AS criador_historico FROM pedidos" + scope_sql_where, scope_args,
             ).fetchall()
             order_payments, quick_payments = payment_maps(connection)
             persistent_where = [*scope_where, "status IN (" + ", ".join("?" for _ in PERSISTENT_STATUSES) + ")"]
@@ -156,6 +149,8 @@ class DashboardService:
         persistent_counts = Counter({row["status"]: row["total"] for row in persistent_rows})
         product_count = Counter()
         sales_by_day = defaultdict(float)
+        weekly_start = date.fromisoformat(today) - timedelta(days=6)
+        weekly_sales = {(weekly_start + timedelta(days=offset)).isoformat(): 0.0 for offset in range(7)}
         sales_by_seller = defaultdict(float)
         users_by_id = {person["id"]: person for person in users}
         users_by_name = defaultdict(list)
@@ -199,6 +194,11 @@ class DashboardService:
             if self._number(order["valor_pago"]) > recorded + 0.005:
                 payments.append({"valor": self._number(order["valor_pago"]) - recorded,
                                  "data": payment_date(order["criado_em"], order["data_pedido"])})
+            for payment in payments:
+                if payment["data"] in weekly_sales:
+                    weekly_sales[payment["data"]] += payment["valor"]
+            if status_filter and order.get("status") != status_filter:
+                continue
             amount = 0
             for payment in payments:
                 if in_period(payment["data"], inicio, fim):
@@ -240,9 +240,14 @@ class DashboardService:
             document_status = str(document.get("status") or "")
             if document_status in PERSISTENT_STATUSES:
                 persistent_counts[document_status] += 1
+            if document_status != "Cancelado":
+                payments = document_payments(document)
+                for payment in payments:
+                    if payment["data"] in weekly_sales:
+                        weekly_sales[payment["data"]] += payment["valor"]
             if (not status_filter or document_status == status_filter) and document_status != "Cancelado":
                 amount = 0
-                for payment in document_payments(document):
+                for payment in payments:
                     if in_period(payment["data"], inicio, fim):
                         amount += payment["valor"]
                         sales_by_day[payment["data"]] += payment["valor"]
@@ -280,6 +285,8 @@ class DashboardService:
                                  "data": payment_date(sale["criado_em"], sale["data_venda"])})
             amount = 0
             for payment in payments:
+                if payment["data"] in weekly_sales:
+                    weekly_sales[payment["data"]] += payment["valor"]
                 if in_period(payment["data"], inicio, fim):
                     amount += payment["valor"]
                     sales_by_day[payment["data"]] += payment["valor"]
@@ -307,6 +314,9 @@ class DashboardService:
         result["vendas_por_dia"] = [
             {"data": day, "total": total} for day, total in sorted(sales_by_day.items())
         ]
+        result["recebimentos_ultimos_7_dias"] = [
+            {"data": day, "total": round(total, 2)} for day, total in weekly_sales.items()
+        ]
         result["vendas_por_vendedor"] = [
             {"vendedor": seller_labels[key], "total": round(total, 2)}
             for key, total in sorted(sales_by_seller.items(), key=lambda item: (-item[1], seller_labels[item[0]]))
@@ -324,7 +334,8 @@ class DashboardService:
             "pendencias_gerais": {},
             "vendas_dia": 0.0, "vendas_mes": 0.0, "recebido_mes": 0.0,
             "saldo_a_receber": 0.0, "por_status": [], "por_loja": [],
-            "por_pagamento": [], "vendas_por_dia": [], "vendas_por_vendedor": [], "produtos_mais_vendidos": [],
+            "por_pagamento": [], "vendas_por_dia": [], "recebimentos_ultimos_7_dias": [],
+            "vendas_por_vendedor": [], "produtos_mais_vendidos": [],
             "ultimos_pedidos": [], "entregas_hoje": [],
             "vendas_rapidas": [], "vendas_rapidas_total": 0.0, "vendas_rapidas_recebido": 0.0,
             "saldo_total": 0.0, "total_vendido": 0.0, "pago_total": 0.0, "valores_a_receber": 0.0,

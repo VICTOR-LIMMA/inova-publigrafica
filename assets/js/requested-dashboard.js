@@ -20,6 +20,40 @@
     const legend = sales.map((item, index) => `<li><span class="seller-pie-swatch" style="background:${sellerColors[index % sellerColors.length]}" aria-hidden="true"></span><span class="seller-pie-name">${escape(item.vendedor)}<small>${(item.total / total * 100).toLocaleString('pt-BR', {maximumFractionDigits: 1})}% do total</small></span><strong>${money(item.total)}</strong></li>`).join('');
     return `<div class="seller-pie-layout"><div class="seller-pie" style="background:conic-gradient(${slices.join(',')})" role="img" aria-label="Distribuição das vendas pagas por atendimento"></div><ul class="seller-pie-legend" aria-label="Valores por atendimento">${legend}</ul></div>`;
   }
+  function weeklyTrend(items) {
+    const points = items.map(item => ({date: String(item.data || ''), value: Math.max(0, Number(item.total) || 0)}));
+    if (points.length !== 7) return '<div class="dash-empty">Não foi possível carregar os últimos sete dias.</div>';
+    const peak = Math.max(0, ...points.map(point => point.value));
+    const ceiling = peak > 0 ? peak * 1.12 : 1;
+    const plotted = points.map((point, index) => ({
+      ...point, x: 42 + index * 86, y: 156 - point.value / ceiling * 136,
+    }));
+    const line = plotted.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y.toFixed(2)}`).join(' ');
+    const area = `${line} L 558 156 L 42 156 Z`;
+    const dots = plotted.map(point => {
+      const label = `${point.date.slice(8)}/${point.date.slice(5, 7)}: ${money(point.value)}`;
+      return `<g class="weekly-trend-point" tabindex="0" role="img" aria-label="${escape(label)}" data-date="${escape(point.date)}" data-value="${point.value}" data-x="${point.x}" data-y="${point.y.toFixed(2)}"><circle class="weekly-trend-halo" cx="${point.x}" cy="${point.y.toFixed(2)}" r="11"/><circle class="weekly-trend-dot" cx="${point.x}" cy="${point.y.toFixed(2)}" r="5"/><circle class="weekly-trend-hit" cx="${point.x}" cy="${point.y.toFixed(2)}" r="18"/><title>${escape(label)}</title></g>`;
+    }).join('');
+    return `<div class="weekly-trend"><div class="weekly-trend-heading"><strong>Últimos 7 dias</strong><span>Recebimentos por data do pagamento · sempre de hoje para trás</span></div><div class="weekly-trend-chart"><div class="weekly-trend-scale" aria-hidden="true"><span>${peak ? money(ceiling) : ''}</span><span>${peak ? money(ceiling / 2) : ''}</span><span>${money(0)}</span></div><div class="weekly-trend-plot"><svg viewBox="0 0 600 180" preserveAspectRatio="none" aria-label="Recebimentos dos últimos sete dias" role="group"><defs><linearGradient id="weeklyTrendFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#6d42f5" stop-opacity=".28"/><stop offset="100%" stop-color="#6d42f5" stop-opacity=".02"/></linearGradient></defs><path class="weekly-trend-grid" d="M 0 20 H 600 M 0 88 H 600 M 0 156 H 600"/><path class="weekly-trend-area" d="${area}"/><path class="weekly-trend-line" d="${line}"/>${dots}</svg><span class="weekly-trend-tooltip" role="status" hidden></span></div></div><div class="weekly-trend-days" aria-hidden="true">${points.map(point => `<span>${escape(point.date.slice(8))}/${escape(point.date.slice(5, 7))}</span>`).join('')}</div></div>`;
+  }
+  function enableTrendTooltips(content) {
+    const tooltip = content.querySelector('.weekly-trend-tooltip');
+    content.querySelectorAll('.weekly-trend-point').forEach(point => {
+      const show = () => {
+        tooltip.textContent = `${point.dataset.date.slice(8)}/${point.dataset.date.slice(5, 7)}: ${money(point.dataset.value)}`;
+        tooltip.style.left = `${Math.max(15, Math.min(85, Number(point.dataset.x) / 6))}%`;
+        tooltip.style.top = `${Number(point.dataset.y) / 180 * 100}%`;
+        tooltip.hidden = false;
+        point.classList.add('active');
+      };
+      const hide = () => { tooltip.hidden = true; point.classList.remove('active'); };
+      point.addEventListener('mouseenter', show);
+      point.addEventListener('mouseleave', hide);
+      point.addEventListener('focus', show);
+      point.addEventListener('blur', hide);
+      point.addEventListener('click', show);
+    });
+  }
   window.showRequestedDashboard = async function () {
     const catalogView = document.getElementById('catalogView');
     catalogView.innerHTML = `<div class="catalog-card full"><div class="catalog-head"><h2>Dashboard</h2><div><button class="mini-btn" data-period="1">Hoje</button><button class="mini-btn" data-period="7">7 dias</button><button class="mini-btn" data-period="30">30 dias</button><input type="date" id="dashStart"><input type="date" id="dashEnd"><button class="mini-btn" id="dashApply">Aplicar</button></div></div>
@@ -168,17 +202,16 @@
           label === 'Saídas de Hoje'
             ? `<div class="dash-card dashboard-expense-card"><b>${label}</b><strong>${money(value)}</strong><div class="dashboard-expense-footer"><small>${detail}</small><button type="button" class="mini-btn" id="dashAddExpense">+ Registrar saída</button></div><span id="dashboardExpenseFeedback" role="status" hidden></span></div>`
             : card(label, money(value), detail));
-        const sales = root.vendas_por_dia || [], dailyGoal = Number(root.meta_diaria) || 1000;
+        const week = root.recebimentos_ultimos_7_dias || [], dailyGoal = Number(root.meta_diaria) || 1000;
         window.publigrafDailyGoal = dailyGoal;
-        if (window.Chart?.defaults?.scales?.linear) window.Chart.defaults.scales.linear.suggestedMax = dailyGoal;
-        const dailySales = Number((sales.find(item => item.data === localISO(new Date())) || {}).total) || 0;
-        const max = Math.max(dailyGoal, ...sales.map(item => Number(item.total) || 0));
+        const dailySales = Number(week[week.length - 1]?.total) || 0;
         content.className = '';
         content.innerHTML = `<div class="dashboard-metrics"><div class="dash-grid dashboard-status-grid">${statusCards.join('')}</div>${financialCards.length ? `<div class="dash-grid dashboard-finance-grid">${financialCards.join('')}</div>` : ''}</div>
-        <div class="dashboard-charts"><div class="dash-chart"><div class="dash-chart-head"><h2>Valor pago por data do pagamento</h2><span class="daily-goal-value">${money(dailySales)} de ${money(dailyGoal)}</span></div><div class="daily-goal"><div class="daily-goal-info"><strong>Meta diária</strong><span>Progresso dos pagamentos registrados hoje</span>${root.pode_editar_meta_diaria ? '<button type="button" class="mini-btn daily-goal-edit">Alterar meta</button>' : ''}</div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de valores pagos" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${sales.length ? `<div class="dash-bars">${sales.map(item => `<div class="dash-bar" style="height:${Math.max(4,(Number(item.total)||0)/max*100)}%" title="${escape(item.data)}: ${money(item.total)}"><span>${escape(String(item.data).slice(8))}</span></div>`).join('')}</div>` : '<div class="dash-empty">Ainda não há lançamentos no período selecionado.</div>'}</div>
+        <div class="dashboard-charts"><div class="dash-chart"><div class="dash-chart-head"><h2>Valor pago por data do pagamento</h2><span class="daily-goal-value">${money(dailySales)} de ${money(dailyGoal)}</span></div><div class="daily-goal"><div class="daily-goal-info"><strong>Meta diária</strong><span>Progresso dos pagamentos registrados hoje</span>${root.pode_editar_meta_diaria ? '<button type="button" class="mini-btn daily-goal-edit">Alterar meta</button>' : ''}</div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de valores pagos" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${weeklyTrend(week)}</div>
         <section class="dash-chart seller-chart" aria-labelledby="sellerChartTitle"><div class="dash-chart-head"><h2 id="sellerChartTitle">Vendas por atendimento</h2><span class="daily-goal-value">Total: ${money(root.total_vendido)}</span></div><p class="seller-chart-description">Valores pagos em pedidos e vendas rápidas no período selecionado.</p>${sellerPie(root.vendas_por_vendedor || [])}</section></div>
         <div class="catalog-view"><div class="catalog-card"><h2>Pedidos por status</h2><div class="catalog-list">${(root.por_status || []).map(item => `<div class="catalog-item"><strong>${escape(item.status)}</strong><span>${item.total}</span></div>`).join('') || '<div class="dash-empty">Sem pedidos no período.</div>'}</div></div><div class="catalog-card"><h2>Produtos mais vendidos</h2><div class="catalog-list">${(root.produtos_mais_vendidos || []).map(item => `<div class="catalog-item"><strong>${escape(item.descricao)}</strong><span>${item.quantidade}</span></div>`).join('') || '<div class="dash-empty">Sem produtos vendidos no período.</div>'}</div></div></div>`;
         content.querySelector('#dashAddExpense')?.addEventListener('click', openExpenseDialog);
+        enableTrendTooltips(content);
         const editButton = content.querySelector('.daily-goal-edit');
         if (editButton) editButton.onclick = () => {
           const form = document.createElement('form');
