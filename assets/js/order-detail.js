@@ -85,7 +85,7 @@
     view.innerHTML = `<section class="order-detail" aria-label="Detalhes do pedido">
       <header class="order-detail-head">
         <div><p class="order-detail-eyebrow">Acompanhamento do pedido</p><h2>Pedido Nº ${escapeHtml(String(current.number || '').padStart(6, '0'))}</h2><p>Altere o andamento, a entrega de cada item e registre pagamentos sem editar o pedido inteiro.</p></div>
-        <div class="order-detail-actions no-print"><button class="mini-btn" type="button" id="orderDetailBack">Voltar aos pedidos</button><button class="mini-btn" type="button" id="orderDetailEdit">Edição completa</button><button class="mini-btn" type="button" id="orderDetailPrint">Imprimir</button></div>
+        <div class="order-detail-actions no-print"><button class="mini-btn" type="button" id="orderDetailBack">Voltar aos pedidos</button><button class="mini-btn" type="button" id="orderDetailEdit">Edição completa</button><button class="mini-btn" type="button" id="orderDetailCopy">Copiar para WhatsApp</button><button class="mini-btn" type="button" id="orderDetailPrint">Imprimir</button></div>
       </header>
       <div class="order-detail-grid">
         <div class="order-detail-main">
@@ -106,6 +106,7 @@
     const draft = JSON.parse(JSON.stringify(current));
     mutator(draft);
     setSaveNote('Salvando alteração...', 'saving');
+    document.getElementById('orderDetailCopy')?.setAttribute('disabled', '');
     try {
       current = await request('/api/documentos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft) });
       setSaveNote(label || 'Alteração salva automaticamente.');
@@ -123,6 +124,12 @@
     view.querySelector('#orderDetailEdit')?.addEventListener('click', () => {
       window.openDocumentPage?.('Pedido');
       setTimeout(() => window.openDocumentEditor?.(current), 0);
+    });
+    view.querySelector('#orderDetailCopy')?.addEventListener('click', async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await window.copyOrderWhatsAppMessage?.(current); }
+      finally { button.disabled = false; }
     });
     view.querySelector('#orderDetailPrint')?.addEventListener('click', () => {
       window.openDocumentPage?.('Pedido');

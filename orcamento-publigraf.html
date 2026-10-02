@@ -416,7 +416,6 @@
   .btn-ghost{ background:transparent; }
   .btn-danger-outline{ color:var(--danger); border-color:#e7c3ba; }
   .btn-danger-outline:hover{ background:#fdf1ef; }
-  #btnCopiarWhatsApp[hidden]{ display:none !important; }
   #btnCopiarWhatsApp:disabled{ opacity:.55; cursor:not-allowed; }
 
   /* ---------- Status badge ---------- */
@@ -886,8 +885,8 @@
   let currentDocId = null;
   let draftDocId = 'doc-' + crypto.randomUUID();
   let currentCreator = null;
-  let savedBudgetDoc = null;
-  let savedBudgetFingerprint = null;
+  let savedMessageDoc = null;
+  let savedMessageFingerprint = null;
   let docsCache = [];
   let historyStatusFilter = '';
   const budgetStatuses = ['Aguardando aprovação', 'Aprovado', 'Recusado'];
@@ -896,8 +895,8 @@
 
   function syncWhatsAppButton(){
     const button = document.getElementById('btnCopiarWhatsApp');
-    button.hidden = els.tipo.value !== 'Orçamento';
-    button.disabled = !savedBudgetDoc || savedBudgetDoc.tipo !== 'Orçamento' || savedBudgetDoc.id !== currentDocId;
+    button.disabled = !savedMessageDoc || savedMessageDoc.tipo !== els.tipo.value ||
+      savedMessageDoc.id !== currentDocId || !(savedMessageDoc.number || savedMessageDoc.numero);
   }
 
   function syncRejectionField(){
@@ -1198,8 +1197,8 @@
     currentDocId = null;
     draftDocId = 'doc-' + crypto.randomUUID();
     currentCreator = null;
-    savedBudgetDoc = null;
-    savedBudgetFingerprint = null;
+    savedMessageDoc = null;
+    savedMessageFingerprint = null;
     document.getElementById('btnDuplicar').disabled = true;
     document.getElementById('documentView').dataset.editing = 'false';
     renderItems();
@@ -1244,20 +1243,23 @@
     };
   }
 
-  function budgetMessageFingerprint(){
+  function messageFingerprint(){
     const doc = collectDoc();
-    return JSON.stringify({cliente:doc.cliente.nome, items:doc.items,
-      descontoReais:doc.descReais, descontoPerc:doc.descPerc, total:doc.total});
+    return JSON.stringify({tipo:doc.tipo, cliente:doc.cliente.nome, items:doc.items,
+      descontoReais:doc.descReais, descontoPerc:doc.descPerc, total:doc.total,
+      ...(doc.tipo === 'Pedido' ? {
+        valorPago:doc.valorPago, valorRestante:doc.valorRestante, pagamentos:doc.pagamentos,
+      } : {})});
   }
 
   function loadDoc(doc){
     currentDocId = doc.id;
     currentCreator = doc.criadoPor || null;
-    savedBudgetDoc = doc.tipo === 'Orçamento' ? doc : null;
+    savedMessageDoc = doc;
     document.getElementById('btnDuplicar').disabled = doc.tipo !== 'Orçamento';
     document.getElementById('documentView').dataset.editing = 'true';
-    currentDocNumber = doc.number;
-    els.docNum.textContent = 'Nº ' + String(doc.number).padStart(6,'0');
+    currentDocNumber = doc.number || doc.numero;
+    els.docNum.textContent = 'Nº ' + String(currentDocNumber).padStart(6,'0');
     els.tipo.value = doc.tipo || 'Orçamento';
     els.data.value = doc.data || todayISO();
     const originalStatus = doc.status || 'Aguardando aprovação';
@@ -1283,7 +1285,7 @@
     els.validade.value = doc.validade || '10 dias';
     items = (doc.items||[]).map(it => newItem(it.desc, it.qtd, it.valor, it.entregaStatus || 'Pendente', it));
     renderItems();
-    savedBudgetFingerprint = savedBudgetDoc ? budgetMessageFingerprint() : null;
+    savedMessageFingerprint = messageFingerprint();
   }
   // Mantido público apenas para a tela resumida abrir a edição completa
   // quando isso for realmente necessário. Os campos e as regras atuais
@@ -1433,9 +1435,9 @@
       currentDocNumber = saved.number || saved.numero;
       els.docNum.textContent = 'Nº ' + String(currentDocNumber).padStart(6,'0');
       currentCreator = saved.criadoPor || null;
-      savedBudgetDoc = saved.tipo === 'Orçamento' ? saved : null;
+      savedMessageDoc = saved;
       els.vendedor.value = saved.cliente?.vendedor || '';
-      savedBudgetFingerprint = savedBudgetDoc ? budgetMessageFingerprint() : null;
+      savedMessageFingerprint = messageFingerprint();
       syncWhatsAppButton();
       document.getElementById('documentView').dataset.editing = 'true';
       document.getElementById('btnDuplicar').disabled = saved.tipo !== 'Orçamento';
@@ -1446,27 +1448,33 @@
     }catch(error){ showToast(error.message || 'Não foi possível salvar no banco'); return false; }
   }
 
-  function budgetWhatsAppMessage(doc){
-    const name = String(doc.cliente?.nome || '').trim().replace(/\s+/g, ' ');
+  function whatsAppLineTotal(item){
+    const measured = Number(item.valorTotal);
+    return item.unidade === 'metro_quadrado' && item.valorTotal != null && Number.isFinite(measured)
+      ? measured : (Number(item.qtd) || 0) * (Number(item.valor) || 0);
+  }
+
+  function whatsAppItemLines(doc){
     const items = Array.isArray(doc.items) ? doc.items : [];
-    const lineTotal = item=>{
-      const measured = Number(item.valorTotal);
-      return item.unidade === 'metro_quadrado' && item.valorTotal != null && Number.isFinite(measured)
-        ? measured : (Number(item.qtd) || 0) * (Number(item.valor) || 0);
-    };
-    const itemLines = items.map((item, index)=>{
+    return items.map((item, index)=>{
       const quantity = Number(item.qtd) || 0;
       const description = String(item.desc || `Item ${index+1}`).trim().replace(/\s+/g, ' ');
       const width = Number(item.largura_cm), height = Number(item.altura_cm);
       const size = item.unidade === 'metro_quadrado' && width > 0 && height > 0
         ? ` (${width.toLocaleString('pt-BR', {maximumFractionDigits:2})} × ${height.toLocaleString('pt-BR', {maximumFractionDigits:2})} cm)` : '';
-      const amount = lineTotal(item);
+      const amount = whatsAppLineTotal(item);
       const price = Math.round(amount * 100) > 0 ? ` — ${fmt(amount)}` : '';
       return `📌 ${quantity.toLocaleString('pt-BR', {maximumFractionDigits:2})}x ${description}${size}${price}`;
     });
+  }
+
+  function budgetWhatsAppMessage(doc){
+    const name = String(doc.cliente?.nome || '').trim().replace(/\s+/g, ' ');
+    const items = Array.isArray(doc.items) ? doc.items : [];
+    const itemLines = whatsAppItemLines(doc);
     const storedSubtotal = Number(doc.subtotal);
     const subtotal = Number.isFinite(storedSubtotal)
-      ? storedSubtotal : items.reduce((sum, item)=>sum + lineTotal(item), 0);
+      ? storedSubtotal : items.reduce((sum, item)=>sum + whatsAppLineTotal(item), 0);
     const discount = Math.max(0, subtotal - (Number(doc.total) || 0));
     return [
       ...(name ? [`*Cliente:* ${name}`, ''] : []),
@@ -1484,6 +1492,28 @@
     ].join('\n');
   }
 
+  function orderWhatsAppMessage(doc){
+    const name = String(doc.cliente?.nome || '').trim().replace(/\s+/g, ' ') || 'Cliente não informado';
+    const number = String(doc.number || doc.numero).padStart(6, '0');
+    const total = Number(doc.total) || 0;
+    const paid = Number(doc.valorPago) || 0;
+    const remaining = Math.max(0, doc.valorRestante != null && Number.isFinite(Number(doc.valorRestante))
+      ? Number(doc.valorRestante) : total - paid);
+    const itemLines = whatsAppItemLines(doc);
+    return [
+      `*Nome:* ${name}`,
+      `*Nº do Pedido:* ${number}`,
+      '',
+      '🛎 *Pedido:*',
+      ...(itemLines.length ? itemLines : ['Nenhum item informado.']),
+      '',
+      `*Valor Total - ${fmt(total)}*`,
+      '',
+      `✅ *Pago - ${fmt(paid)}*`,
+      `❌ *Pendente - ${fmt(remaining)}*`,
+    ].join('\n');
+  }
+
   async function copyWhatsAppMessage(text){
     if(navigator.clipboard?.writeText){
       try{ await navigator.clipboard.writeText(text); return true; }catch{}
@@ -1498,16 +1528,33 @@
     finally{ field.remove(); }
   }
 
+  window.copyOrderWhatsAppMessage = async function(order){
+    try{
+      if(!order || order.tipo !== 'Pedido' || !(order.number || order.numero))
+        throw new Error('Salve o pedido antes de copiar a mensagem.');
+      if(!await copyWhatsAppMessage(orderWhatsAppMessage(order))) throw new Error('Não foi possível copiar. Tente novamente.');
+      showToast('Mensagem copiada! Cole no WhatsApp.');
+      return true;
+    }catch(error){
+      showToast(error.message || 'Não foi possível copiar. Tente novamente.');
+      return false;
+    }
+  };
+
   document.getElementById('btnCopiarWhatsApp').addEventListener('click', async ()=>{
-    if(!savedBudgetDoc || savedBudgetDoc.tipo !== 'Orçamento' || savedBudgetDoc.id !== currentDocId) return;
-    if(budgetMessageFingerprint() !== savedBudgetFingerprint){
+    if(!savedMessageDoc || savedMessageDoc.tipo !== els.tipo.value || savedMessageDoc.id !== currentDocId) return;
+    if(messageFingerprint() !== savedMessageFingerprint){
       showToast('Salve as alterações antes de copiar a mensagem');
       return;
     }
+    if(savedMessageDoc.tipo === 'Pedido'){
+      await window.copyOrderWhatsAppMessage(savedMessageDoc);
+      return;
+    }
     try{
-      if(!await copyWhatsAppMessage(budgetWhatsAppMessage(savedBudgetDoc))) throw new Error();
+      if(!await copyWhatsAppMessage(budgetWhatsAppMessage(savedMessageDoc))) throw new Error('Não foi possível copiar. Tente novamente.');
       showToast('Mensagem copiada! Cole no WhatsApp.');
-    }catch{ showToast('Não foi possível copiar. Tente novamente.'); }
+    }catch(error){ showToast(error.message || 'Não foi possível copiar. Tente novamente.'); }
   });
 
   async function askConversionDeadline(){
@@ -1891,7 +1938,7 @@
 <script src="assets/js/dashboard-drilldown.js?v=20261001-4"></script>
 <script src="assets/js/delivery-agenda.js?v=20260928-3"></script>
 <script src="assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="assets/js/order-detail.js?v=20260930-2"></script>
+<script src="assets/js/order-detail.js?v=20261002-1"></script>
 <script src="assets/js/numeric-inputs.js?v=20260930-1"></script>
 <script src="assets/js/product-import.js?v=20260929-2"></script>
 </body>
