@@ -576,7 +576,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/premium.css">
-<link rel="stylesheet" href="assets/css/requested-changes.css?v=20261005-1">
+<link rel="stylesheet" href="assets/css/requested-changes.css?v=20261005-2">
 <link rel="stylesheet" href="assets/css/financeiro.css?v=20260930-3">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -718,6 +718,34 @@
           Adicionar item
         </button>
       </div>
+
+      <!-- History -->
+      <div class="card no-print document-history-card">
+        <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
+        <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos no servidor e podem ser consultados por usuários autorizados.</div>
+        <div class="budget-history-filters" id="budgetHistoryFilters">
+          <div class="budget-status-tabs" id="budgetStatusTabs" aria-label="Filtrar orçamentos por status">
+            <button type="button" data-status="" aria-pressed="true">Todos</button>
+            <button type="button" data-status="Aguardando aprovação" aria-pressed="false">Aguardando aprovação</button>
+            <button type="button" data-status="Aprovado" aria-pressed="false">Aprovado</button>
+            <button type="button" data-status="Recusado" aria-pressed="false">Recusado</button>
+          </div>
+          <div class="field" id="budgetReasonFilterField" hidden>
+            <label for="budgetReasonFilter">Motivo da recusa</label>
+            <select id="budgetReasonFilter">
+              <option value="">Todos os motivos</option>
+              <option value="Prazo">Prazo</option>
+              <option value="Valor">Valor</option>
+              <option value="Especificação do pedido">Especificação do pedido</option>
+              <option value="Demora da resposta INOVA">Demora da resposta INOVA</option>
+              <option value="Sem retorno do cliente">Sem retorno do cliente</option>
+            </select>
+          </div>
+        </div>
+        <div class="history-list" id="historyList">
+          <div class="history-empty">Nenhum documento salvo ainda.</div>
+        </div>
+      </div>
     </div>
 
     <!-- Sidebar -->
@@ -741,6 +769,33 @@
         <div class="grand-total">
           <span class="lbl">Total geral</span>
           <span class="val" id="totalVal">R$ 0,00</span>
+        </div>
+
+        <div class="actions no-print">
+          <button class="btn btn-ghost" id="btnNovo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            Novo
+          </button>
+          <button class="btn btn-primary" id="btnSalvar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+            Salvar
+          </button>
+          <button class="btn btn-ink" id="btnDuplicar" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+            Converter em pedido
+          </button>
+          <button class="btn" id="btnPDF">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
+            Gerar PDF
+          </button>
+          <button class="btn" id="btnCopiarWhatsApp" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            Copiar mensagem para WhatsApp
+          </button>
+          <button class="btn" id="btnImprimir">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
+            Imprimir
+          </button>
         </div>
 
         <div class="payment-summary" id="paymentSummary" hidden>
@@ -770,64 +825,8 @@
             <input type="text" id="fValidade" value="10 dias">
           </div>
         </div>
-
-        <div class="actions no-print">
-          <button class="btn btn-ghost" id="btnNovo">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-            Novo
-          </button>
-          <button class="btn btn-primary" id="btnSalvar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
-            Salvar
-          </button>
-          <button class="btn btn-ink" id="btnDuplicar" disabled>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
-            Converter em pedido
-          </button>
-          <button class="btn" id="btnPDF">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
-            Gerar PDF
-          </button>
-          <button class="btn" id="btnCopiarWhatsApp" type="button" disabled>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
-            Copiar mensagem para WhatsApp
-          </button>
-          <button class="btn" id="btnImprimir">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
-            Imprimir
-          </button>
-        </div>
       </div>
     </div>
-
-    <!-- History -->
-    <div class="card no-print document-history-card">
-      <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
-      <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos no servidor e podem ser consultados por usuários autorizados.</div>
-      <div class="budget-history-filters" id="budgetHistoryFilters">
-        <div class="budget-status-tabs" id="budgetStatusTabs" aria-label="Filtrar orçamentos por status">
-          <button type="button" data-status="" aria-pressed="true">Todos</button>
-          <button type="button" data-status="Aguardando aprovação" aria-pressed="false">Aguardando aprovação</button>
-          <button type="button" data-status="Aprovado" aria-pressed="false">Aprovado</button>
-          <button type="button" data-status="Recusado" aria-pressed="false">Recusado</button>
-        </div>
-        <div class="field" id="budgetReasonFilterField" hidden>
-          <label for="budgetReasonFilter">Motivo da recusa</label>
-          <select id="budgetReasonFilter">
-            <option value="">Todos os motivos</option>
-            <option value="Prazo">Prazo</option>
-            <option value="Valor">Valor</option>
-            <option value="Especificação do pedido">Especificação do pedido</option>
-            <option value="Demora da resposta INOVA">Demora da resposta INOVA</option>
-            <option value="Sem retorno do cliente">Sem retorno do cliente</option>
-          </select>
-        </div>
-      </div>
-      <div class="history-list" id="historyList">
-        <div class="history-empty">Nenhum documento salvo ainda.</div>
-      </div>
-    </div>
-
   </div>
   <section id="catalogView" class="catalog-view no-print" hidden></section>
 </div>
