@@ -135,6 +135,7 @@ class DashboardDetailsService:
                 payments = [payment for payment in item["pagamentos"] if payment_in_period(payment["data"], start, end)]
                 if payments:
                     items.append({**item, "valor_pago": round(sum(payment["valor"] for payment in payments), 2),
+                                  "pagamentos": payments,
                                   "datas_pagamento": sorted(set(payment["data"] for payment in payments))})
         elif detail_type == "receber":
             loja = str(query.get("loja", [""])[0] or "")
@@ -198,7 +199,7 @@ class DashboardDetailsService:
         payments = list(payments)
         recorded = sum(payment["valor"] for payment in payments)
         if paid > recorded + 0.005:
-            payments.append({"valor": paid - recorded,
+            payments.append({"valor": paid - recorded, "forma": row.get("forma_pagamento") or "Forma não informada",
                              "data": payment_date(row.get("criado_em"), row.get("data_pedido"))})
         return {
             "id": row["id"], "origem": "pedido_estruturado", "numero": row["numero"],

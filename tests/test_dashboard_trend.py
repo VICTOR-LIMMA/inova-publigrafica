@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from backend.dashboard import DashboardService
+from backend.dashboard_details import DashboardDetailsService
 from backend.database import database_connection, initialize
 from backend.payment_dates import local_today
 
@@ -36,7 +37,8 @@ class DashboardTrendTestCase(unittest.TestCase):
                 ):
                     connection.execute(
                         "INSERT INTO pagamentos(id,pedido_id,data_pagamento,valor,forma_pagamento,criado_em) "
-                        "VALUES(?,?,?,?,?,?)", (identifier, order, when, value, "PIX", when),
+                        "VALUES(?,?,?,?,?,?)", (identifier, order, when, value,
+                                                  "Dinheiro" if identifier == "p1" else "PIX", when),
                     )
                 connection.execute(
                     "INSERT INTO vendas_rapidas(id,descricao,valor_vendido,valor_pago,vendedor,usuario_id,data_venda,criado_em,loja) "
@@ -70,6 +72,13 @@ class DashboardTrendTestCase(unittest.TestCase):
                 self.assertEqual([item["total"] for item in result["recebimentos_ultimos_7_dias"]], expected)
             self.assertEqual(service.data({"inicio": [day(0)], "fim": [day(0)]}, user)["vendas_por_dia"],
                              [{"data": day(0), "total": 30}])
+
+            details = DashboardDetailsService(path)
+            for when, method, value in ((day(-1), "Dinheiro", 20), (day(0), "PIX", 30)):
+                result = details.list({"tipo": ["pedidos_recebidos"], "inicio": [when], "fim": [when]}, user)
+                order = next(item for item in result["itens"] if item["id"] == "001")
+                self.assertEqual(order["valor_pago"], value)
+                self.assertEqual(order["pagamentos"], [{"valor": value, "forma": method, "data": when}])
 
 
 if __name__ == "__main__":

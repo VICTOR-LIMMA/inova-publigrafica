@@ -28,6 +28,11 @@
   const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const dateBR = value => value ? String(value).split('-').reverse().join('/') : '—';
   const statusClass = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-');
+  const orderPaymentMethods = item => {
+    const payments = Array.isArray(item.pagamentos) ? item.pagamentos.filter(payment => Number(payment.valor) > 0) : [];
+    const methods = payments.map(payment => String(payment.forma || '').trim() || 'Forma não informada');
+    return methods.length ? [...new Set(methods)] : [Number(item.valor_pago) > 0 ? 'Forma não informada' : 'Pendente'];
+  };
 
   const originalFetch = window.fetch;
   window.fetch = function (url, options) {
@@ -152,10 +157,12 @@
         : payments.length
           ? payments.map(payment => `<small class="quick-sale-payment-method">${money(payment.valor)} · ${escapeHtml(payment.forma || 'Forma não informada')}</small>`).join('')
           : '<small class="quick-sale-payment-method">Forma não informada</small>';
+      const orderMethods = (type === 'vendas' || type === 'pedidos_recebidos')
+        ? orderPaymentMethods(item).map(method => `<small class="order-payment-method">${escapeHtml(method)}</small>`).join('') : '';
       const statusControl = window.dashboardStatusControl?.(item) || '';
       const paymentDates = received && item.datas_pagamento?.length
         ? `<span>Pagamento: ${item.datas_pagamento.map(dateBR).join(', ')}</span>` : '';
-      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${paymentDates}${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values${quickSale ? ' quick-sale-detail-values' : ''}"><strong>${money(amount)}</strong>${secondary}${quickPayments}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
+      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${paymentDates}${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values${quickSale ? ' quick-sale-detail-values' : ''}${orderMethods ? ' order-detail-values' : ''}">${orderMethods}<strong>${money(amount)}</strong>${secondary}${quickPayments}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
     }).join('');
     const amountKey = type === 'recebido' || type === 'pedidos_recebidos' ? 'valor_pago' : type === 'receber' ? 'saldo' : type === 'vendas' ? 'total' : '';
     const summary = type === 'orcamentos'
