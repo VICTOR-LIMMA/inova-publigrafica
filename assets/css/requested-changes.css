@@ -5,7 +5,7 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 #documentView .document-history-card { min-width: 0; overflow: hidden; }
 #documentView #historyList { max-height: clamp(220px, 55vh, 520px); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; padding-right: 8px; }
 .history-payment-summary { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-.history-payment-method, .dashboard-metric-details .order-payment-method { box-sizing: border-box; max-width: 170px; padding: 3px 7px; border-radius: 999px; background: #f4efff; color: var(--pg-purple-dark); font: 600 10px/1.35 Poppins, Arial, sans-serif; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+.history-payment-method, .dashboard-metric-details .order-payment-method, #dashboardMainDocuments .dashboard-history-payment-method { box-sizing: border-box; max-width: 170px; padding: 3px 7px; border-radius: 999px; background: #f4efff; color: var(--pg-purple-dark); font: 600 10px/1.35 Poppins, Arial, sans-serif; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 #documentView > .sidebar .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 #documentView > .sidebar .actions .btn { min-width: 0; padding: 8px 6px; font-size: 11px; line-height: 1.25; text-align: center; white-space: normal; }
 @media (max-width: 900px) {
@@ -66,7 +66,9 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 .dashboard-metric-details .quick-sale-payment-method { padding: 3px 7px; border-radius: 999px; background: #f4efff; color: var(--pg-purple-dark); font-size: 10px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .dashboard-metric-details .order-detail-values { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 4px 7px; min-width: 0; }
 .dashboard-metric-details .order-detail-values > small:not(.order-payment-method) { flex-basis: 100%; }
-#dashboardMainDocuments .dashboard-history-head, #dashboardMainDocuments .dashboard-history-row { grid-template-columns: 90px minmax(150px, 1fr) minmax(130px, auto) 110px minmax(350px, auto); }
+#dashboardMainDocuments .dashboard-history-head, #dashboardMainDocuments .dashboard-history-row { grid-template-columns: 90px minmax(150px, 1fr) minmax(130px, auto) minmax(150px, auto) minmax(350px, auto); }
+#dashboardMainDocuments .dashboard-history-summary { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 7px; min-width: 0; text-align: right; }
+#dashboardMainDocuments .dashboard-history-summary strong { white-space: nowrap; }
 @media (max-width: 1100px) {
   .dashboard-metric-details .metric-detail-row { grid-template-columns: 1fr auto auto; }
   .dashboard-metric-details .metric-detail-date { display: none; }
