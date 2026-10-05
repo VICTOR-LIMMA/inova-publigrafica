@@ -576,7 +576,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/premium.css">
-<link rel="stylesheet" href="assets/css/requested-changes.css?v=20261002-1">
+<link rel="stylesheet" href="assets/css/requested-changes.css?v=20261005-1">
 <link rel="stylesheet" href="assets/css/financeiro.css?v=20260930-3">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -718,35 +718,6 @@
           Adicionar item
         </button>
       </div>
-
-      <!-- History -->
-      <div class="card no-print">
-        <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
-        <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos no servidor e podem ser consultados por usuários autorizados.</div>
-        <div class="budget-history-filters" id="budgetHistoryFilters">
-          <div class="budget-status-tabs" id="budgetStatusTabs" aria-label="Filtrar orçamentos por status">
-            <button type="button" data-status="" aria-pressed="true">Todos</button>
-            <button type="button" data-status="Aguardando aprovação" aria-pressed="false">Aguardando aprovação</button>
-            <button type="button" data-status="Aprovado" aria-pressed="false">Aprovado</button>
-            <button type="button" data-status="Recusado" aria-pressed="false">Recusado</button>
-          </div>
-          <div class="field" id="budgetReasonFilterField" hidden>
-            <label for="budgetReasonFilter">Motivo da recusa</label>
-            <select id="budgetReasonFilter">
-              <option value="">Todos os motivos</option>
-              <option value="Prazo">Prazo</option>
-              <option value="Valor">Valor</option>
-              <option value="Especificação do pedido">Especificação do pedido</option>
-              <option value="Demora da resposta INOVA">Demora da resposta INOVA</option>
-              <option value="Sem retorno do cliente">Sem retorno do cliente</option>
-            </select>
-          </div>
-        </div>
-        <div class="history-list" id="historyList">
-          <div class="history-empty">Nenhum documento salvo ainda.</div>
-        </div>
-      </div>
-
     </div>
 
     <!-- Sidebar -->
@@ -826,6 +797,34 @@
             Imprimir
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- History -->
+    <div class="card no-print document-history-card">
+      <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
+      <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos no servidor e podem ser consultados por usuários autorizados.</div>
+      <div class="budget-history-filters" id="budgetHistoryFilters">
+        <div class="budget-status-tabs" id="budgetStatusTabs" aria-label="Filtrar orçamentos por status">
+          <button type="button" data-status="" aria-pressed="true">Todos</button>
+          <button type="button" data-status="Aguardando aprovação" aria-pressed="false">Aguardando aprovação</button>
+          <button type="button" data-status="Aprovado" aria-pressed="false">Aprovado</button>
+          <button type="button" data-status="Recusado" aria-pressed="false">Recusado</button>
+        </div>
+        <div class="field" id="budgetReasonFilterField" hidden>
+          <label for="budgetReasonFilter">Motivo da recusa</label>
+          <select id="budgetReasonFilter">
+            <option value="">Todos os motivos</option>
+            <option value="Prazo">Prazo</option>
+            <option value="Valor">Valor</option>
+            <option value="Especificação do pedido">Especificação do pedido</option>
+            <option value="Demora da resposta INOVA">Demora da resposta INOVA</option>
+            <option value="Sem retorno do cliente">Sem retorno do cliente</option>
+          </select>
+        </div>
+      </div>
+      <div class="history-list" id="historyList">
+        <div class="history-empty">Nenhum documento salvo ainda.</div>
       </div>
     </div>
 

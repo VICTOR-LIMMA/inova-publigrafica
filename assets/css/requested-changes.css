@@ -1,6 +1,9 @@
 /* Ajustes das telas de orçamento, pedido, dashboard e venda rápida. */
 .document-budget .client-document-field { display: none !important; }
 body:not(.document-budget) #btnDuplicar { display: none; }
+/* O histórico rola sozinho e fica abaixo do formulário e dos botões nos dois tipos de documento. */
+#documentView > .document-history-card { grid-column: 1 / -1; min-width: 0; margin-bottom: 0; }
+#documentView #historyList { max-height: clamp(220px, 55vh, 520px); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; padding-right: 8px; }
 .dashboard-metrics { display: grid; gap: 18px; margin-bottom: 20px; }
 .dashboard-metrics .dash-grid { width: 100%; min-width: 0; }
 #dashContent .dashboard-metrics .dashboard-status-grid { grid-template-columns: repeat(8, minmax(105px, 1fr)); }
