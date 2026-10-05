@@ -116,7 +116,7 @@ class DashboardService:
                 (today,),
             ).fetchall()
             quick_sales = connection.execute(
-                "SELECT descricao, valor_vendido, valor_pago, vendedor, cliente_nome, data_venda "
+                "SELECT id, descricao, valor_vendido, valor_pago, vendedor, cliente_nome, data_venda, criado_em "
                 "FROM vendas_rapidas" + quick_sql_where + " ORDER BY data_venda DESC, criado_em DESC LIMIT 20",
                 quick_args,
             ).fetchall()
@@ -274,7 +274,16 @@ class DashboardService:
             }
             self._add_order(result, status_count, product_count, order)
 
-        result["vendas_rapidas"] = [dict(row) for row in quick_sales]
+        result["vendas_rapidas"] = []
+        for row in quick_sales:
+            sale = dict(row)
+            payments = list(quick_payments[sale["id"]])
+            recorded = sum(payment["valor"] for payment in payments)
+            if self._number(sale["valor_pago"]) > recorded + 0.005:
+                payments.append({"valor": self._number(sale["valor_pago"]) - recorded,
+                                 "forma": "Forma não informada",
+                                 "data": payment_date(sale["criado_em"], sale["data_venda"])})
+            result["vendas_rapidas"].append({**sale, "pagamentos": payments})
         result["vendas_rapidas_total"] = self._number(quick_summary["vendido"])
         for row in all_quick_sales:
             sale = dict(row)

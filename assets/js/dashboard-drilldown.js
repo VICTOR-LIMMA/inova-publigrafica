@@ -28,10 +28,21 @@
   const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const dateBR = value => value ? String(value).split('-').reverse().join('/') : '—';
   const statusClass = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-');
-  const orderPaymentMethods = item => {
-    const payments = Array.isArray(item.pagamentos) ? item.pagamentos.filter(payment => Number(payment.valor) > 0) : [];
-    const methods = payments.map(payment => String(payment.forma || '').trim() || 'Forma não informada');
-    return methods.length ? [...new Set(methods)] : [Number(item.valor_pago) > 0 ? 'Forma não informada' : 'Pendente'];
+  const paymentBadges = (item, className, showPending) => {
+    const recorded = Array.isArray(item.pagamentos) ? item.pagamentos.filter(payment => Number(payment.valor) > 0) : [];
+    const payments = recorded.length ? recorded : Number(item.valor_pago) > 0
+      ? [{valor: item.valor_pago, forma: item.forma_pagamento}] : [];
+    const badges = payments.map(payment => {
+      const method = String(payment.forma || '').trim() || 'Forma não informada';
+      return `<small class="${className}">${escapeHtml(method)} · ${money(payment.valor)}</small>`;
+    });
+    const remaining = Math.max(0, Number(item.saldo) || 0);
+    if (showPending && remaining > 0.005) {
+      badges.push(`<small class="${className} pending-payment-method">Pendente · ${money(remaining)}</small>`);
+    }
+    if (!badges.length && showPending) badges.push(`<small class="${className}">Sem pagamento</small>`);
+    if (!badges.length && !showPending) badges.push(`<small class="${className}">Forma não informada</small>`);
+    return badges.join('');
   };
 
   const originalFetch = window.fetch;
@@ -147,22 +158,16 @@
       const amount = received ? item.valor_pago : type === 'receber' ? item.saldo : item.total;
       const secondary = received || type === 'receber'
         ? `<small>Valor do lançamento ${money(item.total)}</small>`
-        : Number(item.saldo) > 0 ? `<small>Restante ${money(item.saldo)}</small>`
-        : type !== 'vendas_rapidas' && Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : '';
+        : Number(item.saldo) > 0 && type !== 'vendas' ? `<small>Restante ${money(item.saldo)}</small>`
+        : type !== 'vendas_rapidas' && type !== 'vendas' && Number(item.valor_pago) > 0 ? `<small>Recebido ${money(item.valor_pago)}</small>` : '';
       const quickSale = type === 'vendas_rapidas';
-      const payments = quickSale ? (item.pagamentos || []).filter(payment => Number(payment.valor) > 0) : [];
-      const quickPayments = !quickSale ? '' : payments.length === 1 &&
-        Math.abs(Number(payments[0].valor) - Number(item.total)) < 0.005
-        ? `<small class="quick-sale-payment-method">${escapeHtml(payments[0].forma || 'Forma não informada')}</small>`
-        : payments.length
-          ? payments.map(payment => `<small class="quick-sale-payment-method">${money(payment.valor)} · ${escapeHtml(payment.forma || 'Forma não informada')}</small>`).join('')
-          : '<small class="quick-sale-payment-method">Forma não informada</small>';
-      const orderMethods = (type === 'vendas' || type === 'pedidos_recebidos')
-        ? orderPaymentMethods(item).map(method => `<small class="order-payment-method">${escapeHtml(method)}</small>`).join('') : '';
+      const quickPayments = quickSale ? paymentBadges(item, 'quick-sale-payment-method', false) : '';
+      const orderPayments = (type === 'vendas' || type === 'pedidos_recebidos')
+        ? paymentBadges(item, 'order-payment-method', true) : '';
       const statusControl = window.dashboardStatusControl?.(item) || '';
       const paymentDates = received && item.datas_pagamento?.length
         ? `<span>Pagamento: ${item.datas_pagamento.map(dateBR).join(', ')}</span>` : '';
-      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${paymentDates}${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values${quickSale ? ' quick-sale-detail-values' : ''}${orderMethods ? ' order-detail-values' : ''}">${orderMethods}<strong>${money(amount)}</strong>${secondary}${quickPayments}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
+      return `<div class="metric-detail-row"><div><strong>${item.numero === '—' ? 'Venda rápida' : `${documentName} Nº ${escapeHtml(String(item.numero).padStart(6, '0'))}`}</strong><span>${escapeHtml(item.cliente)}</span><small>${escapeHtml(item.descricao)}</small></div><div class="metric-detail-date"><span>Pedido: ${dateBR(item.data)}</span>${paymentDates}${item.prazo_entrega ? `<span>Entrega: ${dateBR(item.prazo_entrega)}</span>` : ''}</div><span class="status-badge status-${statusClass(item.status)}">${escapeHtml(item.status)}</span><div class="metric-detail-values${quickSale ? ' quick-sale-detail-values' : ''}${orderPayments ? ' order-detail-values' : ''}">${orderPayments}${quickPayments}<strong>${money(amount)}</strong>${secondary}</div><div class="metric-detail-actions">${action}${statusControl}</div></div>`;
     }).join('');
     const amountKey = type === 'recebido' || type === 'pedidos_recebidos' ? 'valor_pago' : type === 'receber' ? 'saldo' : type === 'vendas' ? 'total' : '';
     const summary = type === 'orcamentos'
