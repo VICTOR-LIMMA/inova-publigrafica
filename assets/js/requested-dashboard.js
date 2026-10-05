@@ -180,16 +180,17 @@
         const statusCounts = Object.fromEntries((root.por_status || []).map(item => [item.status, Number(item.total) || 0]));
         const persistentCounts = root.pendencias_gerais || {};
         const budgetCount = Number(root.orcamentos_total) || 0;
+        const statusCard = status => Object.hasOwn(persistentCounts, status)
+          ? card(status, Number(persistentCounts[status]) || 0, 'todas as datas')
+          : card(status, statusCounts[status] || 0);
         const statusCards = [
           card('Orçamentos', budgetCount, root.valor_orcamentos_total === undefined
             ? 'todas as datas'
             : `Valores orçados: ${money(root.valor_orcamentos_total)} · todas as datas`),
           card('Pedidos', Number(root.pedidos_total) || 0),
+          statusCard('Arte-Final'),
           card('Enviar para Produção', Number(root.enviar_producao) || 0, 'todas as datas'),
-          ...['Arte-Final', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'].map(status =>
-            Object.hasOwn(persistentCounts, status)
-              ? card(status, Number(persistentCounts[status]) || 0, 'todas as datas')
-              : card(status, statusCounts[status] || 0)),
+          ...['Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'].map(statusCard),
         ];
         const financialCards = [
           ['Pedidos', root.valor_pedidos_total],
