@@ -1,29 +1,348 @@
-/* Produção dos pedidos criados na tela Orçamento / Pedido. */
-(function(){
-  const flow=['Arte-Final','Enviar para produção','Aguardando Liberação de Produção','Produção','Parcialmente Entregue','Disponível para Retirada','Entregue'];
-  // Mantém no painel todas as etapas do pedido, inclusive os materiais retirados.
-  const visible=new Set(flow);
-  const text=value=>String(value||'');
-  function addFilterOptions(){
-    const select=document.getElementById('productionStatus');if(!select)return;
-    flow.forEach(status=>{if(![...select.options].some(option=>option.value===status)){const option=new Option(status,status);select.add(option)}});
+/* Quadro de produção dos pedidos existentes nos dois módulos. */
+(function () {
+  const legacyStatuses = [
+    'Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção',
+    'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'
+  ];
+  const structuredStatuses = [
+    'Aprovado', 'Enviar para produção', 'Aguardando Liberação de Produção',
+    'Produção', 'Aguardando acabamento', 'Pronto', 'Entregue'
+  ];
+  const columns = [
+    'Aprovado', 'Arte-Final', 'Enviar para produção',
+    'Aguardando Liberação de Produção', 'Produção', 'Aguardando acabamento',
+    'Parcialmente Entregue', 'Pronto', 'Disponível para Retirada', 'Entregue'
+  ];
+  const visible = new Set(columns);
+  const money = value => Number(value || 0).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
+  const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char =>
+    ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
+  const dateBR = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))
+    ? String(value).split('-').reverse().join('/') : 'Não informado';
+  const dateTimeBR = value => value && !Number.isNaN(Date.parse(value))
+    ? new Date(value).toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo'}) : 'Data não informada';
+
+  function toast(message) {
+    const box = document.getElementById('toast');
+    const label = document.getElementById('toastMsg');
+    if (!box || !label) return;
+    label.textContent = message;
+    box.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => box.classList.remove('show'), 2600);
   }
-  function showToast(message){const toast=document.getElementById('toast');document.getElementById('toastMsg').textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),2200)}
-  function row(documento){
-    const row=document.createElement('div');row.className='catalog-item production-document';
-    const info=document.createElement('div');const title=document.createElement('strong');title.textContent='Pedido Nº '+text(documento.number).padStart(6,'0')+' · '+text(documento.status);const detail=document.createElement('small');detail.textContent=(documento.cliente?.nome||'Consumidor final')+' · '+(documento.items||[]).map(item=>item.desc).filter(Boolean).join(', ');info.append(title,detail);
-    const actions=document.createElement('div');actions.className='catalog-actions';const view=document.createElement('button');view.className='mini-btn';view.type='button';view.textContent='Abrir pedido';view.dataset.openOrderDetail=documento.number;const select=document.createElement('select');select.className='mini-btn';select.dataset.productionStatus=documento.id;flow.forEach(status=>select.add(new Option(status,status,status===documento.status,status===documento.status)));const button=document.createElement('button');button.className='mini-btn';button.type='button';button.textContent='Atualizar';button.dataset.mainProductionId=documento.id;actions.append(view,select,button);row.append(info,actions);return row;
+
+  async function request(url, options) {
+    const response = await fetch(url, options || {cache: 'no-store'});
+    if (!response.ok) {
+      let message = 'Não foi possível carregar ou salvar o pedido.';
+      try { message = (await response.json())?.error?.message || message; } catch (_) {}
+      throw new Error(message);
+    }
+    return response.json();
   }
-  async function render(){
-    const list=document.getElementById('productionList'),filter=document.getElementById('productionStatus');if(!list||!filter||list.querySelector('#mainProductionOrders'))return;addFilterOptions();
-    const box=document.createElement('div');box.id='mainProductionOrders';box.className='main-production-orders';box.textContent='Carregando pedidos de produção...';list.append(box);
-    try{const response=await fetch('/api/documentos');if(!response.ok)throw Error();const selected=filter.value;const docs=(await response.json()).filter(doc=>doc.tipo==='Pedido'&&visible.has(doc.status)&&(!selected||doc.status===selected)).sort((a,b)=>a.status==='Arte-Final'?-1:1);box.innerHTML='';const divider=document.createElement('div');divider.className='production-divider';divider.textContent='Pedidos de Orçamento / Pedido';box.append(divider);if(docs.length)docs.forEach(doc=>box.append(row(doc)));else{const empty=document.createElement('div');empty.className='history-empty';empty.textContent='Nenhum pedido para produção.';box.append(empty)}}catch(_){box.textContent='Não foi possível carregar os pedidos de produção.'}}
-  async function update(button){
-    const id=button.dataset.mainProductionId;const select=[...document.querySelectorAll('[data-production-status]')].find(input=>input.dataset.productionStatus===id);if(!select)return;button.disabled=true;
-    try{const response=await fetch('/api/documentos');if(!response.ok)throw Error();const doc=(await response.json()).find(item=>item.id===id);if(!doc)throw Error();doc.status=select.value;const saved=await fetch('/api/documentos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(doc)});if(!saved.ok){let message='Não foi possível atualizar o status.';try{message=(await saved.json())?.error?.message||message}catch{}throw Error(message)}showToast('Status do pedido atualizado.');document.getElementById('mainProductionOrders')?.remove();render()}catch(error){button.disabled=false;showToast(error.message||'Não foi possível atualizar o status.')}
+
+  async function allOrders() {
+    const [first, documents] = await Promise.all([
+      request('/api/pedidos?pagina=1&por_pagina=100'),
+      request('/api/documentos')
+    ]);
+    const totalPages = Number(first.total_paginas) || 1;
+    const rest = await Promise.all(Array.from({length: totalPages - 1}, (_, index) =>
+      request('/api/pedidos?pagina=' + (index + 2) + '&por_pagina=100')));
+    const structured = [...first.dados, ...rest.flatMap(page => page.dados)]
+      .filter(order => visible.has(order.status))
+      .map(order => ({
+        key: 'pedido:' + order.id, source: 'pedido', id: order.id, number: order.numero,
+        client: order.cliente_nome || 'Consumidor final', status: order.status,
+        deadline: order.prazo_entrega, total: order.total
+      }));
+    const legacy = documents.filter(doc => doc.tipo === 'Pedido' && visible.has(doc.status))
+      .map(doc => ({
+        key: 'documento:' + doc.id, source: 'documento', id: doc.id, number: doc.number,
+        client: doc.cliente?.nome || 'Consumidor final', status: doc.status,
+        deadline: doc.prazoEntrega, total: doc.total,
+        outstanding: Number(doc.valorRestante ?? (Number(doc.total || 0) - Number(doc.valorPago || 0))),
+        description: (doc.items || []).map(item => item.desc).filter(Boolean).slice(0, 2).join(' · ')
+      }));
+    return [...new Map([...structured, ...legacy].map(order => [order.key, order])).values()];
   }
-  document.addEventListener('click',event=>{const detail=event.target.closest('[data-open-order-detail]');if(detail){event.preventDefault();event.stopImmediatePropagation();window.openOrderDetail?.(detail.dataset.openOrderDetail);return;}const button=event.target.closest('[data-main-production-id]');if(!button)return;event.preventDefault();event.stopImmediatePropagation();update(button)},true);
-  document.addEventListener('change',event=>{if(event.target.id==='productionStatus')setTimeout(()=>{document.getElementById('mainProductionOrders')?.remove();render()},180)});
-  document.addEventListener('publigraf:documents-changed',()=>{document.getElementById('mainProductionOrders')?.remove();setTimeout(render,80)});
-  new MutationObserver(()=>setTimeout(render,0)).observe(document.documentElement,{childList:true,subtree:true});
+
+  function allowed(order, status) {
+    if (!order) return false;
+    const flow = order.source === 'documento' ? legacyStatuses : structuredStatuses;
+    return flow.includes(status) && !(order.source === 'documento' &&
+      status === 'Entregue' && order.outstanding > 0.005);
+  }
+
+  function cardFor(order) {
+    const card = document.createElement('article');
+    card.className = 'production-card';
+    card.dataset.key = order.key;
+    card.draggable = true;
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', 'Abrir pedido número ' + order.number + ', ' + order.client);
+    const heading = document.createElement('div');
+    heading.className = 'production-card-heading';
+    const number = document.createElement('strong');
+    number.textContent = 'Pedido Nº ' + String(order.number || '').padStart(6, '0');
+    const grip = document.createElement('span');
+    grip.className = 'production-grip';
+    grip.setAttribute('aria-hidden', 'true');
+    grip.title = 'Arraste para mudar o status';
+    grip.textContent = '⠿';
+    heading.append(number, grip);
+    const client = document.createElement('span');
+    client.className = 'production-card-client';
+    client.textContent = order.client;
+    card.append(heading, client);
+    if (order.description) {
+      const description = document.createElement('small');
+      description.className = 'production-card-description';
+      description.textContent = order.description;
+      card.append(description);
+    }
+    const footer = document.createElement('div');
+    footer.className = 'production-card-footer';
+    const deadline = document.createElement('span');
+    deadline.textContent = 'Entrega: ' + dateBR(order.deadline);
+    if (order.deadline && order.deadline < new Date().toLocaleDateString('en-CA', {timeZone: 'America/Sao_Paulo'}) && order.status !== 'Entregue') {
+      deadline.classList.add('production-late');
+    }
+    const total = document.createElement('strong');
+    total.textContent = money(order.total);
+    footer.append(deadline, total);
+    card.append(footer);
+    const select = document.createElement('select');
+    select.className = 'production-move-select';
+    select.setAttribute('aria-label', 'Mover pedido número ' + order.number + ' para outro status');
+    select.add(new Option('Mover para…', ''));
+    columns.filter(status => status !== order.status && allowed(order, status))
+      .forEach(status => select.add(new Option(status, status)));
+    card.append(select);
+    return card;
+  }
+
+  async function openStructuredOrder(board, order) {
+    try {
+      const detail = await request('/api/pedidos/' + encodeURIComponent(order.id));
+      if (!board.isConnected || board.closest('#catalogView')?.hidden) return;
+      const dialog = board.querySelector('#productionOrderDialog');
+      const items = (detail.itens || []).map(item =>
+        '<li><span>' + escapeHtml(item.descricao) + ' · ' + escapeHtml(item.quantidade) +
+        '</span><strong>' + money(item.valor_total) + '</strong></li>').join('');
+      const history = (detail.historico || []).map(entry =>
+        '<li>' + dateTimeBR(entry.criado_em) + ' · ' + escapeHtml(entry.acao || '') +
+        (entry.observacao ? ' · ' + escapeHtml(entry.observacao) : '') + '</li>').join('');
+      dialog.innerHTML = '<form method="dialog"><button class="mini-btn production-detail-close" type="submit">Fechar</button></form>' +
+        '<h2>Pedido Nº ' + escapeHtml(detail.numero) + '</h2>' +
+        '<p>' + escapeHtml(detail.cliente_nome || 'Consumidor final') + ' · ' + escapeHtml(detail.status) + '</p>' +
+        '<p>Entrega: ' + dateBR(detail.prazo_entrega) + '</p>' +
+        '<h3>Itens do pedido</h3><ul class="production-detail-items">' + (items || '<li>Sem itens.</li>') + '</ul>' +
+        '<p><strong>Total: ' + money(detail.total) + '</strong> · Saldo: ' + money(detail.saldo) + '</p>' +
+        '<h3>Histórico</h3><ul class="production-detail-history">' + (history || '<li>Sem histórico.</li>') + '</ul>';
+      dialog.showModal();
+    } catch (error) { toast(error.message); }
+  }
+
+  window.showProductionBoard = async function (host) {
+    host.innerHTML = '<section class="catalog-card full production-board" id="productionBoard">' +
+      '<div class="catalog-head production-board-head"><div><h2>Painel de produção</h2>' +
+      '<p>Arraste os pedidos entre as etapas ou use “Mover para” no card.</p></div>' +
+      '<button type="button" class="mini-btn" id="productionRefresh">Atualizar</button></div>' +
+      '<p class="production-board-message" role="status">Carregando pedidos...</p>' +
+      '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas de produção"></div>' +
+      '<dialog id="productionOrderDialog" class="production-order-dialog"></dialog></section>';
+    const board = host.querySelector('#productionBoard');
+    const scroll = board.querySelector('#productionColumns');
+    const message = board.querySelector('.production-board-message');
+    let orders = new Map();
+    let busy = false;
+    let nativeKey = '';
+    let pointerDrag = null;
+    let suppressClickUntil = 0;
+
+    function draw() {
+      const left = scroll.scrollLeft;
+      scroll.replaceChildren();
+      columns.forEach(status => {
+        const column = document.createElement('section');
+        column.className = 'production-column';
+        column.dataset.productionColumn = status;
+        const heading = document.createElement('header');
+        heading.className = 'production-column-head';
+        const label = document.createElement('h3');
+        label.textContent = status;
+        const count = document.createElement('span');
+        const cards = [...orders.values()].filter(order => order.status === status);
+        count.textContent = cards.length;
+        heading.append(label, count);
+        const list = document.createElement('div');
+        list.className = 'production-column-cards';
+        cards.forEach(order => list.append(cardFor(order)));
+        if (!cards.length) {
+          const empty = document.createElement('p');
+          empty.className = 'production-column-empty';
+          empty.textContent = 'Nenhum pedido';
+          list.append(empty);
+        }
+        column.append(heading, list);
+        scroll.append(column);
+      });
+      scroll.scrollLeft = left;
+      message.textContent = orders.size + (orders.size === 1 ? ' pedido' : ' pedidos') + ' no quadro';
+    }
+
+    async function reload() {
+      if (!board.isConnected) return;
+      message.textContent = 'Carregando pedidos...';
+      try {
+        const data = await allOrders();
+        if (!board.isConnected) return;
+        orders = new Map(data.map(order => [order.key, order]));
+        draw();
+      } catch (error) {
+        if (board.isConnected) message.textContent = error.message;
+        toast(error.message);
+      }
+    }
+
+    async function move(key, target) {
+      const order = orders.get(key);
+      if (!order || !target || target === order.status || busy) return;
+      if (!allowed(order, target)) { toast('Este status não está disponível para este pedido.'); return; }
+      busy = true;
+      board.setAttribute('aria-busy', 'true');
+      try {
+        const resource = order.source === 'documento' ? 'documentos' : 'pedidos';
+        const result = await request('/api/' + resource + '/' + encodeURIComponent(order.id) + '/status', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({status: target})
+        });
+        order.status = result.status;
+        if (order.source === 'documento') {
+          order.outstanding = Number(result.valorRestante ?? order.outstanding);
+          document.dispatchEvent(new Event('publigraf:documents-changed'));
+        }
+        draw();
+        toast('Status do pedido atualizado.');
+      } catch (error) {
+        toast(error.message || 'Não foi possível atualizar o status.');
+      } finally {
+        busy = false;
+        board.removeAttribute('aria-busy');
+      }
+    }
+
+    function clearHighlight() {
+      scroll.querySelectorAll('.production-column.is-drop-target').forEach(column =>
+        column.classList.remove('is-drop-target'));
+    }
+
+    function locate(x, y, key) {
+      const column = document.elementFromPoint(x, y)?.closest('[data-production-column]');
+      return column && board.contains(column) && allowed(orders.get(key), column.dataset.productionColumn)
+        ? column : null;
+    }
+
+    board.querySelector('#productionRefresh').onclick = reload;
+    board.addEventListener('click', event => {
+      if (event.target.closest('select') || Date.now() < suppressClickUntil) return;
+      const card = event.target.closest('.production-card');
+      if (!card || !board.contains(card)) return;
+      const order = orders.get(card.dataset.key);
+      if (order?.source === 'documento') window.openOrderDetail?.(order.number);
+      else if (order) openStructuredOrder(board, order);
+    });
+    board.addEventListener('keydown', event => {
+      const card = event.target.closest('.production-card');
+      if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      card.click();
+    });
+    board.addEventListener('change', event => {
+      const select = event.target.closest('.production-move-select');
+      if (!select) return;
+      const target = select.value;
+      select.value = '';
+      move(select.closest('.production-card').dataset.key, target);
+    });
+    board.addEventListener('dragstart', event => {
+      const card = event.target.closest('.production-card');
+      if (!card || busy) { event.preventDefault(); return; }
+      nativeKey = card.dataset.key;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', nativeKey);
+      card.classList.add('is-dragging');
+    });
+    board.addEventListener('dragover', event => {
+      clearHighlight();
+      const column = nativeKey && locate(event.clientX, event.clientY, nativeKey);
+      if (!column) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      column.classList.add('is-drop-target');
+    });
+    board.addEventListener('drop', event => {
+      const column = nativeKey && locate(event.clientX, event.clientY, nativeKey);
+      if (!column) return;
+      event.preventDefault();
+      clearHighlight();
+      move(nativeKey, column.dataset.productionColumn);
+    });
+    board.addEventListener('dragend', () => {
+      nativeKey = '';
+      clearHighlight();
+      board.querySelectorAll('.production-card.is-dragging').forEach(card =>
+        card.classList.remove('is-dragging'));
+    });
+
+    // No celular, a alça usa Pointer Events; o restante do card continua rolando normalmente.
+    board.addEventListener('pointerdown', event => {
+      if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+      const grip = event.target.closest('.production-grip');
+      const card = grip?.closest('.production-card');
+      if (!card || busy) return;
+      event.preventDefault();
+      grip.setPointerCapture(event.pointerId);
+      pointerDrag = {id: event.pointerId, key: card.dataset.key, card,
+        x: event.clientX, y: event.clientY, ghost: null};
+    });
+    board.addEventListener('pointermove', event => {
+      const drag = pointerDrag;
+      if (!drag || drag.id !== event.pointerId) return;
+      if (!drag.ghost && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+      if (!drag.ghost) {
+        drag.ghost = drag.card.cloneNode(true);
+        drag.ghost.classList.add('production-drag-ghost');
+        drag.ghost.style.width = drag.card.getBoundingClientRect().width + 'px';
+        document.body.append(drag.ghost);
+        drag.card.classList.add('is-dragging');
+      }
+      event.preventDefault();
+      drag.ghost.style.left = event.clientX - 24 + 'px';
+      drag.ghost.style.top = event.clientY - 24 + 'px';
+      const bounds = scroll.getBoundingClientRect();
+      if (event.clientX > bounds.right - 32) scroll.scrollLeft += 18;
+      else if (event.clientX < bounds.left + 32) scroll.scrollLeft -= 18;
+      clearHighlight();
+      locate(event.clientX, event.clientY, drag.key)?.classList.add('is-drop-target');
+    });
+    function endPointer(event) {
+      const drag = pointerDrag;
+      if (!drag || drag.id !== event.pointerId) return;
+      const column = drag.ghost && event.type === 'pointerup'
+        ? locate(event.clientX, event.clientY, drag.key) : null;
+      drag.ghost?.remove();
+      drag.card.classList.remove('is-dragging');
+      clearHighlight();
+      pointerDrag = null;
+      if (drag.ghost) suppressClickUntil = Date.now() + 400;
+      if (column) move(drag.key, column.dataset.productionColumn);
+    }
+    board.addEventListener('pointerup', endPointer);
+    board.addEventListener('pointercancel', endPointer);
+    await reload();
+  };
 })();
