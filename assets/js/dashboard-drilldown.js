@@ -16,7 +16,8 @@
     'Vendas Rápidas': 'vendas_rapidas',
   };
   const persistentTypes = new Set([
-    'enviar_producao', 'status_arte_final', 'status_parcialmente_entregue', 'status_disponivel_retirada',
+    'enviar_producao', 'status_arte_final', 'status_producao',
+    'status_parcialmente_entregue', 'status_disponivel_retirada',
   ]);
   let dashboardQuery = '';
 

@@ -857,6 +857,7 @@ class ApiTestCase(unittest.TestCase):
         statuses = (
             ('Enviar para produção', 'enviar_producao'),
             ('Arte-Final', 'status_arte_final'),
+            ('Produção', 'status_producao'),
             ('Parcialmente Entregue', 'status_parcialmente_entregue'),
             ('Disponível para Retirada', 'status_disponivel_retirada'),
         )
@@ -882,9 +883,10 @@ class ApiTestCase(unittest.TestCase):
             self.assertEqual(dashboard['pedidos_total'], 0)
             self.assertEqual(dashboard['por_status'], [])
             self.assertEqual(dashboard['enviar_producao'], 2)
+            self.assertEqual(dashboard['em_producao'], 1)
             self.assertEqual(dashboard['pedidos_inova'], 1)
             self.assertEqual(dashboard['pendencias_gerais'], {
-                'Enviar para produção': 2, 'Arte-Final': 1,
+                'Enviar para produção': 2, 'Arte-Final': 1, 'Produção': 1,
                 'Parcialmente Entregue': 1, 'Disponível para Retirada': 1,
             })
             for index, (status, detail_type) in enumerate(statuses):
@@ -897,8 +899,59 @@ class ApiTestCase(unittest.TestCase):
         self.request('/api/documentos/pendencia-antiga-0/status', 'POST', {'status': 'Produção'})
         _, dashboard = self.request(f'/api/dashboard?inicio={today}&fim={today}')
         self.assertEqual(dashboard['enviar_producao'], 1)
+        self.assertEqual(dashboard['em_producao'], 2)
         _, details = self.request(f'/api/dashboard/detalhes?tipo=enviar_producao&inicio={today}&fim={today}')
         self.assertEqual([item['id'] for item in details['itens']], [structured['id']])
+        _, production = self.request(f'/api/dashboard/detalhes?tipo=status_producao&inicio={today}&fim={today}')
+        self.assertEqual({item['id'] for item in production['itens']},
+                         {'pendencia-antiga-0', 'pendencia-antiga-2'})
+
+    def test_status_da_producao_e_global_entre_usuarios_e_telas(self):
+        today = date.today().isoformat()
+        older = (date.today() - timedelta(days=60)).isoformat()
+        admin_token = self.token
+        _, structured = self.request('/api/pedidos', 'POST', {
+            'data_pedido': older, 'status': 'Enviar para produção',
+            'itens': [{'descricao': 'Banner', 'quantidade': 1, 'valor_unitario': 30}],
+        })
+        document = self.document('pedido-kanban-compartilhado')
+        document.update({
+            'tipo': 'Pedido', 'status': 'Enviar para produção', 'data': older,
+            'prazoEntrega': (date.today() + timedelta(days=1)).isoformat(),
+            'total': 40, 'valorPago': 0, 'valorRestante': 40,
+            'items': [{'desc': 'Placa', 'qtd': 1, 'valor': 40}],
+        })
+        self.request('/api/documentos', 'POST', document)
+
+        self.auth.create_user('Atendimento', 'atendimento.kanban', 'senha-segura', 'vendedor')
+        self.auth.create_user('Produção', 'producao.kanban', 'senha-segura', 'producao')
+        vendor_token, _ = self.auth.login('atendimento.kanban', 'senha-segura')
+        production_token, _ = self.auth.login('producao.kanban', 'senha-segura')
+        self.token = production_token
+        _, changed = self.request(f"/api/pedidos/{structured['id']}/status", 'POST', {'status': 'Produção'})
+        self.assertEqual(changed['status'], 'Produção')
+        self.token = vendor_token
+        _, changed = self.request('/api/documentos/pedido-kanban-compartilhado/status', 'POST',
+                                  {'status': 'Produção'})
+        self.assertEqual(changed['status'], 'Produção')
+
+        for token in (admin_token, vendor_token, production_token):
+            self.token = token
+            _, order = self.request(f"/api/pedidos/{structured['id']}")
+            _, documents = self.request('/api/documentos')
+            _, listed = self.request('/api/pedidos?status=Produ%C3%A7%C3%A3o')
+            period = f'inicio={today}&fim={today}'
+            _, dashboard = self.request(f'/api/dashboard?{period}')
+            _, details = self.request(f'/api/dashboard/detalhes?tipo=status_producao&{period}')
+            self.assertEqual(order['status'], 'Produção')
+            self.assertEqual(next(item['status'] for item in documents
+                                  if item['id'] == document['id']), 'Produção')
+            self.assertEqual({item['id'] for item in listed['dados']}, {structured['id']})
+            self.assertEqual((dashboard['pedidos_total'], dashboard['enviar_producao'],
+                              dashboard['em_producao']), (0, 0, 2))
+            self.assertEqual(dashboard['pendencias_gerais']['Produção'], 2)
+            self.assertEqual({item['id'] for item in details['itens']},
+                             {structured['id'], document['id']})
 
     def test_busca_do_dashboard_encontra_pedidos_por_numero_ou_cliente_em_todas_as_datas(self):
         older = (date.today() - timedelta(days=60)).isoformat()

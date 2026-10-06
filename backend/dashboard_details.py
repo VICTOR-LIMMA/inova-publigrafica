@@ -23,7 +23,6 @@ DETAIL_TYPES = {
 
 STATUS_DETAIL_TYPES = {
     "status_arte_final": "Arte-Final",
-    "status_producao": "Produção",
     "status_parcialmente_entregue": "Parcialmente Entregue",
     "status_disponivel_retirada": "Disponível para Retirada",
     "status_entregue": "Entregue",
@@ -32,6 +31,8 @@ PERSISTENT_DETAIL_TYPES = {
     "enviar_producao": "Enviar para produção",
     "inova": "Arte-Final",
     "status_arte_final": "Arte-Final",
+    "em_producao": "Produção",
+    "status_producao": "Produção",
     "status_parcialmente_entregue": "Parcialmente Entregue",
     "status_disponivel_retirada": "Disponível para Retirada",
 }
@@ -111,8 +112,6 @@ class DashboardDetailsService:
             items = [item for item in orders if in_period(item) and item["status"] == STATUS_DETAIL_TYPES[detail_type]]
         elif detail_type == "abertos":
             items = [item for item in orders if in_period(item) and item["status"] not in FINAL_STATUSES]
-        elif detail_type == "em_producao":
-            items = [item for item in orders if in_period(item) and item["status"] == "Produção"]
         elif detail_type == "prontos":
             items = [item for item in orders if in_period(item) and item["status"] in {"Disponível para Retirada", "Pronto"}]
         elif detail_type == "atrasados":

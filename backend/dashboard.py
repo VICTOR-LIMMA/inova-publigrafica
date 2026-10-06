@@ -14,7 +14,8 @@ from .payment_dates import document_payments, in_period, local_today, payment_da
 
 
 PERSISTENT_STATUSES = (
-    "Enviar para produção", "Arte-Final", "Parcialmente Entregue", "Disponível para Retirada",
+    "Enviar para produção", "Arte-Final", "Produção",
+    "Parcialmente Entregue", "Disponível para Retirada",
 )
 
 
@@ -315,6 +316,7 @@ class DashboardService:
         ]
         result["pendencias_gerais"] = {status: persistent_counts[status] for status in PERSISTENT_STATUSES}
         result["enviar_producao"] = persistent_counts["Enviar para produção"]
+        result["em_producao"] = persistent_counts["Produção"]
         result["pedidos_inova"] = persistent_counts["Arte-Final"]
         result["produtos_mais_vendidos"] = [
             {"descricao": description, "quantidade": quantity}
