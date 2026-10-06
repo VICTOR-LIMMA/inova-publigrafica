@@ -152,36 +152,70 @@
       '<p>Arraste os pedidos entre as etapas ou use “Mover para” no card.</p></div>' +
       '<button type="button" class="mini-btn" id="productionRefresh">Atualizar</button></div>' +
       '<p class="production-board-message" role="status">Carregando pedidos...</p>' +
+      '<div class="production-board-top-scroll" id="productionTopScroll" aria-label="Rolagem horizontal das colunas" tabindex="0"><div class="production-board-top-spacer"></div></div>' +
       '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas de produção"></div>' +
       '<dialog id="productionOrderDialog" class="production-order-dialog"></dialog></section>';
     const board = host.querySelector('#productionBoard');
     const scroll = board.querySelector('#productionColumns');
+    const topScroll = board.querySelector('#productionTopScroll');
+    const topSpacer = topScroll.firstElementChild;
     const message = board.querySelector('.production-board-message');
     let orders = new Map();
+    const collapsed = new Set();
     let busy = false;
     let nativeKey = '';
     let pointerDrag = null;
     let suppressClickUntil = 0;
 
+    function syncTopScroll() {
+      topSpacer.style.width = scroll.scrollWidth + 'px';
+      topScroll.hidden = scroll.scrollWidth <= scroll.clientWidth + 1;
+      topScroll.scrollLeft = scroll.scrollLeft;
+    }
+    scroll.addEventListener('scroll', () => {
+      if (topScroll.scrollLeft !== scroll.scrollLeft) topScroll.scrollLeft = scroll.scrollLeft;
+    });
+    topScroll.addEventListener('scroll', () => {
+      if (scroll.scrollLeft !== topScroll.scrollLeft) scroll.scrollLeft = topScroll.scrollLeft;
+    });
+    if (window.ResizeObserver) new ResizeObserver(syncTopScroll).observe(scroll);
+
     function draw() {
       const left = scroll.scrollLeft;
       scroll.replaceChildren();
-      columns.forEach(status => {
+      columns.forEach((status, index) => {
         const column = document.createElement('section');
         column.className = 'production-column';
         column.dataset.productionColumn = status;
+        const isCollapsed = collapsed.has(status);
+        column.classList.toggle('is-collapsed', isCollapsed);
         const heading = document.createElement('header');
         heading.className = 'production-column-head';
+        const title = document.createElement('div');
+        title.className = 'production-column-title';
         const label = document.createElement('h3');
         label.textContent = status;
         const count = document.createElement('span');
         const cards = [...orders.values()].filter(order => order.status === status);
         count.textContent = cards.length;
-        heading.append(label, count);
+        count.setAttribute('aria-label', cards.length + (cards.length === 1 ? ' pedido' : ' pedidos'));
+        title.append(label, count);
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'production-column-toggle';
+        toggle.dataset.productionToggle = status;
+        toggle.setAttribute('aria-controls', 'production-column-cards-' + index);
+        toggle.setAttribute('aria-expanded', String(!isCollapsed));
+        toggle.setAttribute('aria-label', (isCollapsed ? 'Expandir ' : 'Recolher ') + status);
+        toggle.title = isCollapsed ? 'Expandir coluna' : 'Recolher coluna';
+        toggle.textContent = isCollapsed ? '+' : '−';
+        heading.append(title, toggle);
         const list = document.createElement('div');
         list.className = 'production-column-cards';
-        cards.forEach(order => list.append(cardFor(order)));
-        if (!cards.length) {
+        list.id = 'production-column-cards-' + index;
+        list.hidden = isCollapsed;
+        if (!isCollapsed) cards.forEach(order => list.append(cardFor(order)));
+        if (!isCollapsed && !cards.length) {
           const empty = document.createElement('p');
           empty.className = 'production-column-empty';
           empty.textContent = 'Nenhum pedido';
@@ -191,6 +225,7 @@
         scroll.append(column);
       });
       scroll.scrollLeft = left;
+      syncTopScroll();
       message.textContent = orders.size + (orders.size === 1 ? ' pedido' : ' pedidos') + ' no quadro';
     }
 
@@ -248,6 +283,14 @@
 
     board.querySelector('#productionRefresh').onclick = reload;
     board.addEventListener('click', event => {
+      const toggle = event.target.closest('[data-production-toggle]');
+      if (toggle) {
+        const status = toggle.dataset.productionToggle;
+        if (collapsed.has(status)) collapsed.delete(status);
+        else collapsed.add(status);
+        draw();
+        return;
+      }
       if (event.target.closest('select') || Date.now() < suppressClickUntil) return;
       const card = event.target.closest('.production-card');
       if (!card || !board.contains(card)) return;

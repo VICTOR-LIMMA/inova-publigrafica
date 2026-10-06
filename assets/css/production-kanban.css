@@ -3,15 +3,36 @@
 .production-board-head { align-items: flex-start; }
 .production-board-head p { margin: 4px 0 0; color: var(--pg-muted); font-size: 12px; }
 .production-board-message { margin: 0 0 12px; color: var(--pg-muted); font-size: 12px; }
-.production-board-scroll { display: flex; gap: 14px; width: 100%; min-height: 290px; padding: 4px 2px 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-gutter: stable; }
-.production-column { box-sizing: border-box; flex: 0 0 260px; min-width: 0; min-height: 270px; padding: 12px; border: 1px solid var(--pg-border); border-radius: 13px; background: #f7f8fc; transition: border-color .15s, background .15s; }
-.production-column.is-drop-target { border-color: var(--pg-purple); background: #eeeaff; }
+.production-board-top-scroll { width: 100%; height: 18px; margin-bottom: 8px; overflow-x: auto; overflow-y: hidden; border-radius: 9px; background: #eeeaf5; overscroll-behavior-x: contain; scrollbar-color: #a59db9 #eeeaf5; }
+.production-board-top-scroll[hidden] { display: none; }
+.production-board-top-spacer { height: 1px; }
+.production-board-top-scroll::-webkit-scrollbar, .production-board-scroll::-webkit-scrollbar { height: 11px; }
+.production-board-top-scroll::-webkit-scrollbar-track, .production-board-scroll::-webkit-scrollbar-track { border-radius: 10px; background: #eeeaf5; }
+.production-board-top-scroll::-webkit-scrollbar-thumb, .production-board-scroll::-webkit-scrollbar-thumb { border: 2px solid #eeeaf5; border-radius: 10px; background: #a59db9; }
+.production-board-scroll { display: flex; gap: 14px; width: 100%; padding: 4px 2px 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-gutter: stable; }
+.production-column { --production-accent: var(--pg-purple); --production-tint: #f0ebff; --production-ink: var(--pg-purple-dark); box-sizing: border-box; flex: 0 0 260px; min-width: 0; min-height: 270px; padding: 12px; border: 1px solid var(--pg-border); border-top: 3px solid var(--production-accent); border-radius: 13px; background: linear-gradient(180deg, var(--production-tint), #f8f9fc 155px); transition: border-color .15s, background .15s; }
+.production-column:nth-child(2) { --production-accent: var(--pg-magenta); --production-tint: #fff0f8; --production-ink: #a91663; }
+.production-column:nth-child(3) { --production-accent: var(--pg-orange); --production-tint: #fff3e6; --production-ink: #974300; }
+.production-column:nth-child(4) { --production-accent: #d49a00; --production-tint: #fff8df; --production-ink: #775500; }
+.production-column:nth-child(5) { --production-accent: var(--pg-blue); --production-tint: #eaf2ff; --production-ink: #2054b1; }
+.production-column:nth-child(6) { --production-accent: var(--pg-cyan); --production-tint: #e8faff; --production-ink: #006e91; }
+.production-column:nth-child(7) { --production-accent: #bf8412; --production-tint: #fff4df; --production-ink: #795100; }
+.production-column:nth-child(8) { --production-accent: var(--pg-green); --production-tint: #e9faf3; --production-ink: #08734f; }
+.production-column:nth-child(9) { --production-accent: #149f9b; --production-tint: #e8f8f7; --production-ink: #146d70; }
+.production-column:nth-child(10) { --production-accent: #71917e; --production-tint: #eef7f2; --production-ink: #426b59; }
+.production-column.is-collapsed { flex-basis: 176px; min-height: 0; align-self: flex-start; }
+.production-column.is-drop-target { border-color: var(--production-accent); background: var(--production-tint); }
 .production-column-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 42px; }
-.production-column-head h3 { margin: 0; color: var(--pg-text); font: 700 12px/1.35 Poppins, Arial, sans-serif; overflow-wrap: anywhere; }
-.production-column-head span { flex: 0 0 auto; display: grid; place-items: center; min-width: 23px; height: 23px; padding: 0 5px; border-radius: 8px; background: #e8e3ff; color: var(--pg-purple-dark); font-size: 11px; font-weight: 700; }
+.production-column-title { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.production-column-head h3 { flex: 1 1 100%; margin: 0; color: var(--production-ink); font: 700 12px/1.35 Poppins, Arial, sans-serif; overflow-wrap: anywhere; }
+.production-column-head span { flex: 0 0 auto; display: grid; place-items: center; min-width: 23px; height: 23px; padding: 0 5px; border: 1px solid var(--production-accent); border-radius: 8px; background: var(--production-tint); color: var(--production-ink); font-size: 11px; font-weight: 700; }
+.production-column-toggle { flex: 0 0 29px; width: 29px; height: 29px; padding: 0; border: 1px solid var(--production-accent); border-radius: 8px; background: #fff; color: var(--production-ink); font: 700 19px/1 Arial, sans-serif; cursor: pointer; }
+.production-column-toggle:hover { background: var(--production-tint); }
+.production-column-toggle:focus-visible { outline: 2px solid var(--production-ink); outline-offset: 2px; }
 .production-column-cards { display: grid; align-content: start; gap: 9px; min-height: 185px; }
+.production-column-cards[hidden] { display: none; }
 .production-column-empty { align-self: start; margin: 12px 0; color: var(--pg-muted); font-size: 11px; text-align: center; }
-.production-card { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--pg-border); border-radius: 11px; background: #fff; box-shadow: 0 3px 10px rgba(16, 27, 50, .05); cursor: grab; user-select: none; }
+.production-card { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--pg-border); border-left: 3px solid var(--production-accent); border-radius: 11px; background: #fff; box-shadow: 0 3px 10px rgba(16, 27, 50, .05); cursor: grab; user-select: none; }
 .production-card:hover, .production-card:focus-visible { border-color: #b8a8ff; box-shadow: 0 5px 16px rgba(109, 66, 245, .12); }
 .production-card:focus-visible, .production-move-select:focus-visible { outline: 2px solid var(--pg-purple); outline-offset: 2px; }
 .production-card.is-dragging { opacity: .42; }
@@ -40,4 +61,5 @@
   .production-board-head h2 { font-size: 18px; }
   .production-board-head p { font-size: 11px; }
   .production-column { flex-basis: min(260px, 78vw); }
+  .production-column.is-collapsed { flex-basis: min(176px, 55vw); }
 }
