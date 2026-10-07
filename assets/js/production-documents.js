@@ -9,13 +9,14 @@
     'Produção', 'Aguardando acabamento', 'Pronto', 'Entregue'
   ];
   const columns = [
-    'Arte-Final', 'Enviar para produção', 'Produção', 'Aguardando acabamento',
+    'Arte-Final', 'Enviar para produção', 'Produção',
     'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'
   ];
   // Agrupamento apenas visual: preserve o status original e os históricos.
   const groupedStatuses = new Map([
     ['Aprovado', 'Enviar para produção'],
     ['Aguardando Liberação de Produção', 'Enviar para produção'],
+    ['Aguardando acabamento', 'Produção'],
     ['Pronto', 'Disponível para Retirada']
   ]);
   const columnFor = status => groupedStatuses.get(status) || status;

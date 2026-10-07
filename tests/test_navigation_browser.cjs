@@ -145,6 +145,7 @@ server.serve_forever()
     const grouped = [
       ['Aprovado', 'Enviar para produção'],
       ['Aguardando Liberação de Produção', 'Enviar para produção'],
+      ['Aguardando acabamento', 'Produção'],
       ['Pronto', 'Disponível para Retirada'],
       ['Entregue', 'Entregue'],
     ];
@@ -169,9 +170,9 @@ server.serve_forever()
     }
     const beforeDocuments = await (await page.request.get(base + '/api/documentos')).json();
     await link(page, 'producao').click();
-    await page.waitForFunction(() => document.querySelector('.production-board-message')?.textContent === '9 pedidos no quadro');
+    await page.waitForFunction(() => document.querySelector('.production-board-message')?.textContent === '11 pedidos no quadro');
     assert.deepEqual(await page.locator('.production-column h3').allTextContents(), [
-      'Arte-Final', 'Enviar para produção', 'Produção', 'Aguardando acabamento',
+      'Arte-Final', 'Enviar para produção', 'Produção',
       'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue',
     ]);
     async function deliveredCollapsed(tab) {
@@ -207,8 +208,8 @@ server.serve_forever()
     await deliveredCollapsed(page);
     const accents = await page.locator('.production-column').evaluateAll(columns => columns.map(column =>
       getComputedStyle(column).getPropertyValue('--production-tint').trim()));
-    assert.deepEqual(accents, ['#fff0f8', '#fff3e6', '#eaf2ff', '#e8faff', '#fff4df', '#e8f8f7', '#eef7f2']);
-    checks.push('Sete colunas com as cores preservadas; oito pedidos nos status removidos/Entregue acessíveis, dados e históricos intactos');
+    assert.deepEqual(accents, ['#fff0f8', '#fff3e6', '#eaf2ff', '#fff4df', '#e8f8f7', '#eef7f2']);
+    checks.push('Seis colunas com as cores preservadas; dez pedidos nos status removidos/Entregue acessíveis, dados e históricos intactos');
     checks.push('Entregue recolhida ao entrar, após F5 e ao sair/voltar; expansão mostra todos os entregues');
 
     for (const row of routes) {
