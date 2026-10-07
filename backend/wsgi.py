@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
 from .errors import ValidationError
+from .frontend_routes import is_frontend_path
 from .routes import ApiError
 
 
@@ -70,7 +71,7 @@ class WsgiApplication:
         return None
 
     def _static(self, start_response, path):
-        if path == "/":
+        if is_frontend_path(path):
             path = "/orcamento-publigraf.html"
         root = self.application.settings.static_dir.resolve()
         candidate = (root / path.lstrip("/")).resolve()

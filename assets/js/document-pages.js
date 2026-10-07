@@ -46,8 +46,8 @@
     let orders = existingOrders.shift();
     existingOrders.forEach(button => button.remove());
     if (!orders) {
-      orders = document.createElement('button');
-      orders.type = 'button';
+      orders = document.createElement('a');
+      orders.href = '/pedidos';
       orders.dataset.tab = 'pedido';
       budget.insertAdjacentElement('afterend', orders);
     }
@@ -57,6 +57,9 @@
 
   window.openDocumentPage = function (type) {
     if (!pages[type]) return;
+    if (window.publigrafRouter && !window.publigrafRouter.rendering) {
+      return window.publigrafRouter.navigate(pages[type][0]);
+    }
     document.querySelector('.tab[data-tab="orcamento"]')?.click();
     window.startNewDocument?.(type);
     const select = document.getElementById('fTipo');
@@ -84,9 +87,6 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     normalizeSidebar();
-    const saved = localStorage.getItem('publigraf_pagina_ativa');
-    if (saved === 'pedido') setTimeout(() => window.openDocumentPage('Pedido'), 450);
-    else setTimeout(() => setPageVisual('Orçamento'), 450);
   });
   new MutationObserver(normalizeSidebar).observe(document.documentElement, { childList: true, subtree: true });
 })();

@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from .config import Settings
 from .database import initialize, is_postgres
 from .errors import ValidationError
+from .frontend_routes import is_frontend_path
 from .routes import ApiError, ApiRoutes
 from .services import RecordService
 
@@ -114,7 +115,7 @@ class PubligrafHandler(SimpleHTTPRequestHandler):
         if target is None:
             self._send_error_json(403, "caminho_invalido", "Caminho não permitido.")
             return
-        if request_path == "/" and (self.server.application.settings.static_dir / "orcamento-publigraf.html").is_file():
+        if is_frontend_path(unquote(request_path)) and (self.server.application.settings.static_dir / "orcamento-publigraf.html").is_file():
             self.path = "/orcamento-publigraf.html"
         super().do_GET()
 

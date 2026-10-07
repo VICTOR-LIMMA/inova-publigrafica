@@ -34,6 +34,7 @@
   }
 
   function setViewVisible() {
+    window.publigrafRouter?.record('pedido');
     const number = String(current?.number || '').padStart(6, '0');
     const title = document.getElementById('pageTitle');
     const subtitle = document.getElementById('pageSubtitle');

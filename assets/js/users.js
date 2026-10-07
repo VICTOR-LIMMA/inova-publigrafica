@@ -83,6 +83,8 @@
 
   function showUsers() {
     if (!me || me.perfil !== 'administrador') { toast('Apenas administradores podem acessar usuários.'); return; }
+    document.getElementById('pageTitle').textContent = 'Usuários';
+    document.getElementById('pageSubtitle').textContent = 'Gerencie os acessos da equipe';
     document.querySelector('.topbar').hidden = true;
     document.getElementById('documentView').hidden = true;
     const view = document.getElementById('catalogView');
@@ -112,9 +114,10 @@
     if (me.perfil !== 'administrador') return;
     const navigation = document.querySelector('.sidebar-nav');
     if (!navigation || document.getElementById('usersMenu')) return;
-    const button = document.createElement('button');
+    const button = document.createElement('a');
     button.id = 'usersMenu';
-    button.type = 'button';
+    button.href = '/usuarios';
+    button.dataset.tab = 'usuarios';
     button.innerHTML = '<i data-lucide="shield-check"></i><span>Usuários</span>';
     button.onclick = showUsers;
     navigation.append(button);

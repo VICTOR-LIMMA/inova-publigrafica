@@ -226,7 +226,7 @@
     delete view.dataset.editing;
     view.classList.add('finance-mode');
     document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
-    document.querySelectorAll('.sidebar-nav button').forEach(button => {
+    document.querySelectorAll('.sidebar-nav [data-tab]').forEach(button => {
       const active = button.id === 'financeMenu';
       button.classList.toggle('active', active);
       button.setAttribute('aria-current', active ? 'page' : 'false');
@@ -280,9 +280,9 @@
     if (!administrator) return;
     const navigation = document.querySelector('.sidebar-nav');
     if (!navigation || document.getElementById('financeMenu')) return;
-    const button = document.createElement('button');
+    const button = document.createElement('a');
     button.id = 'financeMenu';
-    button.type = 'button';
+    button.href = '/financeiro';
     button.dataset.tab = 'financeiro';
     button.innerHTML = '<i data-lucide="wallet-cards"></i><span>Financeiro</span>';
     button.onclick = showFinance;
@@ -291,7 +291,7 @@
   }
 
   document.addEventListener('click', event => {
-    if (event.target.closest('.tab,.sidebar-nav button:not(#financeMenu)')) {
+    if (event.target.closest('.tab,.sidebar-nav [data-tab]:not(#financeMenu)')) {
       document.getElementById('catalogView')?.classList.remove('finance-mode');
       document.body.classList.remove('finance-active');
     }
