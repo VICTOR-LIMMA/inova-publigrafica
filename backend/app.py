@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from .config import Settings
 from .database import initialize, is_postgres
 from .errors import ValidationError
-from .frontend_routes import is_frontend_path
+from .frontend_routes import frontend_redirect, is_frontend_path
 from .routes import ApiError, ApiRoutes
 from .services import RecordService
 
@@ -111,6 +111,13 @@ class PubligrafHandler(SimpleHTTPRequestHandler):
             raise ValidationError("JSON inválido.") from error
 
     def _serve_static(self, request_path: str) -> None:
+        redirect = frontend_redirect(unquote(request_path), urlparse(self.path).query)
+        if redirect:
+            self.send_response(308)
+            self.send_header("Location", redirect)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         target = self._safe_static_path(request_path)
         if target is None:
             self._send_error_json(403, "caminho_invalido", "Caminho não permitido.")

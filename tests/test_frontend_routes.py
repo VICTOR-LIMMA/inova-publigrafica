@@ -40,12 +40,13 @@ class FrontendRoutesTest(unittest.TestCase):
         self.server.server_close()
         self.temp.cleanup()
 
-    def wsgi_request(self, path, token=None):
+    def wsgi_request(self, path, token=None, query=''):
         response = {}
         def start(status, headers):
             response.update(status=int(status.split()[0]), headers=dict(headers))
         content = b''.join(self.wsgi({
             'REQUEST_METHOD': 'GET', 'PATH_INFO': path, 'wsgi.input': io.BytesIO(),
+            'QUERY_STRING': query,
             'HTTP_COOKIE': 'publigraf_session=' + (token or ''),
         }, start))
         return response['status'], response['headers'], content
@@ -62,6 +63,27 @@ class FrontendRoutesTest(unittest.TestCase):
                     with urlopen(self.url + requested, timeout=2) as response:
                         self.assertEqual(response.status, 200)
                         self.assertEqual(response.read(), original)
+
+    def test_old_production_url_redirects_without_losing_query(self):
+        from urllib.request import HTTPRedirectHandler, build_opener
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        opener = build_opener(NoRedirect())
+        for path in ('/producao', '/producao/'):
+            for query in ('', 'busca=123&filtro=entregue'):
+                expected = '/kanban' + ('?' + query if query else '')
+                status, headers, content = self.wsgi_request(path, query=query)
+                self.assertEqual(status, 308)
+                self.assertEqual(headers['Location'], expected)
+                self.assertEqual(content, b'')
+                with self.assertRaises(HTTPError) as error:
+                    opener.open(self.url + path + ('?' + query if query else ''), timeout=2)
+                self.assertEqual(error.exception.code, 308)
+                self.assertEqual(error.exception.headers['Location'], expected)
+                with urlopen(self.url + path + ('?' + query if query else ''), timeout=2) as response:
+                    self.assertEqual(response.geturl(), self.url + expected)
+                    self.assertEqual(response.status, 200)
 
     def test_static_and_unknown_paths_do_not_become_html(self):
         status, headers, content = self.wsgi_request('/assets/js/frontend-routes.js')

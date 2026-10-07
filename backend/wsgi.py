@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
 from .errors import ValidationError
-from .frontend_routes import is_frontend_path
+from .frontend_routes import frontend_redirect, is_frontend_path
 from .routes import ApiError
 
 
@@ -30,6 +30,10 @@ class WsgiApplication:
                 return self._api(environ, start_response, method, path)
             if method != "GET":
                 return self._json(start_response, 405, {"error": {"code": "metodo_nao_permitido", "message": "Método não permitido."}})
+            redirect = frontend_redirect(path, environ.get("QUERY_STRING", ""))
+            if redirect:
+                start_response("308 Permanent Redirect", [("Location", redirect), ("Content-Length", "0")])
+                return [b""]
             return self._static(start_response, path)
         except ValidationError as error:
             return self._json(start_response, 400, {"error": {"code": "dados_invalidos", "message": str(error)}})

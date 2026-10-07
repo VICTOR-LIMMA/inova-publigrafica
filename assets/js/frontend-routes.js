@@ -6,7 +6,7 @@
     orcamento: '/orcamentos',
     pedido: '/pedidos',
     'vendas-rapidas': '/venda-rapida',
-    producao: '/producao',
+    producao: '/kanban',
     agenda: '/agenda-pedidos',
     clientes: '/clientes',
     produtos: '/produtos',
@@ -15,6 +15,7 @@
     usuarios: '/usuarios',
   });
   const pages = Object.fromEntries(Object.entries(routes).map(([page, path]) => [path, page]));
+  pages['/producao'] = 'producao';
   let rendering = false;
   let ready = false;
   let restored = false;

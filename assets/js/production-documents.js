@@ -9,11 +9,17 @@
     'Produção', 'Aguardando acabamento', 'Pronto', 'Entregue'
   ];
   const columns = [
-    'Aprovado', 'Arte-Final', 'Enviar para produção',
-    'Aguardando Liberação de Produção', 'Produção', 'Aguardando acabamento',
-    'Parcialmente Entregue', 'Pronto', 'Disponível para Retirada', 'Entregue'
+    'Arte-Final', 'Enviar para produção', 'Produção', 'Aguardando acabamento',
+    'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'
   ];
-  const visible = new Set(columns);
+  // Agrupamento apenas visual: preserve o status original e os históricos.
+  const groupedStatuses = new Map([
+    ['Aprovado', 'Enviar para produção'],
+    ['Aguardando Liberação de Produção', 'Enviar para produção'],
+    ['Pronto', 'Disponível para Retirada']
+  ]);
+  const columnFor = status => groupedStatuses.get(status) || status;
+  const visible = new Set([...columns, ...groupedStatuses.keys()]);
   const money = value => Number(value || 0).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char =>
     ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
@@ -97,6 +103,12 @@
     client.className = 'production-card-client';
     client.textContent = order.client;
     card.append(heading, client);
+    if (groupedStatuses.has(order.status)) {
+      const status = document.createElement('small');
+      status.className = 'production-card-description';
+      status.textContent = 'Status atual: ' + order.status;
+      card.append(status);
+    }
     if (order.description) {
       const description = document.createElement('small');
       description.className = 'production-card-description';
@@ -148,12 +160,12 @@
 
   window.showProductionBoard = async function (host) {
     host.innerHTML = '<section class="catalog-card full production-board" id="productionBoard">' +
-      '<div class="catalog-head production-board-head"><div><h2>Painel de produção</h2>' +
+      '<div class="catalog-head production-board-head"><div><h2>Kanban</h2>' +
       '<p>Arraste os pedidos entre as etapas ou use “Mover para” no card.</p></div>' +
       '<button type="button" class="mini-btn" id="productionRefresh">Atualizar</button></div>' +
       '<p class="production-board-message" role="status">Carregando pedidos...</p>' +
       '<div class="production-board-top-scroll" id="productionTopScroll" aria-label="Rolagem horizontal das colunas" tabindex="0"><div class="production-board-top-spacer"></div></div>' +
-      '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas de produção"></div>' +
+      '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas do Kanban"></div>' +
       '<dialog id="productionOrderDialog" class="production-order-dialog"></dialog></section>';
     const board = host.querySelector('#productionBoard');
     const scroll = board.querySelector('#productionColumns');
@@ -161,7 +173,7 @@
     const topSpacer = topScroll.firstElementChild;
     const message = board.querySelector('.production-board-message');
     let orders = new Map();
-    const collapsed = new Set();
+    const collapsed = new Set(['Entregue']);
     let busy = false;
     let nativeKey = '';
     let pointerDrag = null;
@@ -196,7 +208,7 @@
         const label = document.createElement('h3');
         label.textContent = status;
         const count = document.createElement('span');
-        const cards = [...orders.values()].filter(order => order.status === status);
+        const cards = [...orders.values()].filter(order => columnFor(order.status) === status);
         count.textContent = cards.length;
         count.setAttribute('aria-label', cards.length + (cards.length === 1 ? ' pedido' : ' pedidos'));
         title.append(label, count);
@@ -389,3 +401,4 @@
     await reload();
   };
 })();
+
