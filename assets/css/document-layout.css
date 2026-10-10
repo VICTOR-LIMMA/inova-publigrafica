@@ -1,0 +1,36 @@
+/* Exclusivo da interface; nenhuma regra afeta o modelo impresso. */
+@media screen {
+  body.document-layout-ready .shell > .topbar { display: none !important; }
+  #documentView > .main-col, #documentView > .sidebar { min-width: 0; }
+  body.document-layout-ready #documentView { grid-template-columns: minmax(0, 1fr) minmax(300px, 350px); }
+  body.document-layout-ready #documentView > .sidebar {
+    --document-sticky-top: calc(var(--document-header-height, 88px) + 14px);
+    position: sticky; top: var(--document-sticky-top); align-self: start;
+    max-height: calc(100dvh - var(--document-sticky-top) - 14px);
+    overflow-y: auto; scrollbar-gutter: stable;
+    display: grid; gap: 14px; border-radius: var(--pg-radius);
+  }
+  body.document-layout-ready #documentView > .sidebar > .card { margin-bottom: 0; }
+  body.document-layout-ready #documentView .doc-meta {
+    width: auto; min-width: 0; padding: 16px; margin: 0;
+    background: var(--pg-card); border: 1px solid var(--pg-border);
+    box-shadow: var(--pg-shadow); border-radius: var(--pg-radius);
+  }
+  body.document-layout-ready #documentView .doc-meta-head { gap: 8px; flex-wrap: wrap; }
+  body.document-layout-ready #documentView .doc-meta-num { white-space: normal; overflow-wrap: anywhere; }
+  body.document-layout-ready #documentView .meta-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body.document-layout-ready #documentView .meta-grid > .field { min-width: 0; }
+  body.document-layout-ready #documentView .meta-grid :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+  body.document-layout-ready #documentView .items-wrap { max-width: 100%; overflow-x: auto; }
+  body.document-layout-ready #documentView .items-wrap table.items { min-width: max(620px, calc(520px + var(--item-qty-width, 96px))); }
+  body.document-layout-ready #documentView.is-pedido .items-wrap table.items { min-width: max(720px, calc(620px + var(--item-qty-width, 96px))); }
+  body.document-layout-ready #documentView .payment-entry { min-width: 0; }
+  body.document-layout-ready #documentView .payment-item { overflow-wrap: anywhere; }
+  @media (max-width: 900px) {
+    body.document-layout-ready #documentView { grid-template-columns: minmax(0, 1fr); }
+    body.document-layout-ready #documentView > .doc-meta { order: -1; }
+    body.document-layout-ready #documentView > .sidebar { position: static; max-height: none; overflow: visible; scrollbar-gutter: auto; }
+    body.document-layout-ready #documentView > .main-col > .card { min-width: 0; }
+    body.document-layout-ready #documentView .items-wrap { max-width: 100%; overflow-x: auto; }
+  }
+}
