@@ -159,6 +159,16 @@
     } catch (error) { toast(error.message); }
   }
 
+  // Atalho do sino para o mesmo detalhe, inclusive pedidos fora das colunas.
+  window.openProductionOrder = async function (id) {
+    const start = Date.now();
+    while (!document.querySelector('.production-board')) {
+      if (Date.now() - start > 10000) { toast('Não foi possível abrir o Kanban.'); return; }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await openStructuredOrder(document.querySelector('.production-board'), {id});
+  };
+
   window.showProductionBoard = async function (host) {
     host.innerHTML = '<section class="catalog-card full production-board" id="productionBoard">' +
       '<div class="catalog-head production-board-head"><div><h2>Kanban</h2>' +

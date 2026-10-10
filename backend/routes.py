@@ -17,6 +17,7 @@ from .cash_out import CashOutService
 from .delivery_schedule import DeliveryScheduleService
 from .sequences import SequenceService
 from .services import RecordService
+from .notifications import order_snapshot
 
 
 @dataclass
@@ -69,6 +70,8 @@ class ApiRoutes:
                 return 200,user
         user=self.auth.current(token)
         if not user: raise ApiError(401,'nao_autenticado','Acesso não autorizado.')
+        if parts == ['api', 'notificacoes'] and method == 'GET':
+            return 200, order_snapshot(self.records.database_path)
         if parts == ['api', 'atendentes'] and method == 'GET': return 200, self.auth.list_attendants()
         if parts[1] in {'usuarios','lojas'} and user['perfil']!='administrador': raise ApiError(403,'sem_permissao','Acesso não autorizado.')
         if parts[1]=='usuarios' and len(parts)==2:

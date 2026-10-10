@@ -1,0 +1,20 @@
+.app-header .header-bell { position: relative; display: inline-flex !important; align-items: center; justify-content: center; flex: 0 0 auto; }
+.notification-count { position: absolute; right: -5px; top: -5px; min-width: 18px; padding: 2px 4px; border-radius: 99px; background: #e52e53; color: #fff; font: 700 10px Arial,sans-serif; }
+.notification-count[hidden], .notification-panel[hidden] { display: none !important; }
+.notification-panel { position: fixed; top: 82px; right: 24px; z-index: 1000; width: min(390px, calc(100vw - 24px)); max-height: calc(100dvh - 105px); display: flex; flex-direction: column; padding: 16px; border: 1px solid var(--pg-border); border-radius: 16px; background: var(--pg-card); color: var(--pg-text); box-shadow: var(--pg-shadow); }
+.notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.notification-heading h2 { margin: 0; font-size: 17px; }
+.notification-panel button { font: inherit; cursor: pointer; color: inherit; }
+.notification-close { border: 0; background: transparent; font-size: 24px !important; width: 36px; height: 36px; }
+.notification-actions { margin-top: 8px; }
+.notification-read-all { padding: 6px 0; background: transparent; color: var(--pg-purple-dark) !important; border: 0; font-size: 11px !important; }
+.notification-read-all:disabled { opacity: .5; cursor: default; }
+.notification-feedback { color: var(--pg-muted); font-size: 10px; margin: 8px 0 12px; }
+.notification-list { list-style: none; padding: 0; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
+.notification-item { display: grid; gap: 5px; width: 100%; padding: 12px; margin: 0 0 7px; text-align: left; border: 1px solid var(--pg-border); border-radius: 10px; background: var(--pg-card); font-size: 12px !important; }
+.notification-item.is-unread { border-left: 3px solid var(--pg-purple); background: color-mix(in srgb, var(--pg-purple) 7%, var(--pg-card)); }
+.notification-item small, .notification-empty { color: var(--pg-muted); font-size: 11px; }
+.notification-empty { padding: 20px 8px; }
+.notification-panel button:focus-visible, .header-bell:focus-visible { outline: 3px solid var(--pg-cyan); outline-offset: 2px; }
+@media (max-width:620px) { .app-header > div:first-child { flex: 1; min-width: 0; } .app-header > div:first-child > div { min-width: 0; } .notification-panel { top: 76px; right: 12px; } .app-header .header-bell { margin-left: 8px; width: 34px; height: 38px; } }
+@media print { .notification-panel, .app-header .header-bell { display: none !important; } }
