@@ -1,0 +1,35 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const code = fs.readFileSync('assets/js/theme.js', 'utf8');
+function boot(saved, denied = false) {
+  const values = new Map(saved === undefined ? [] : [['inova.theme', saved]]);
+  const root = {dataset: {}}, events = {}, window = {addEventListener: (name, fn) => events[name] = fn};
+  const storage = {getItem(key) {if (denied) throw Error(); return values.get(key)}, setItem(key, value) {if (denied) throw Error(); values.set(key, value)}};
+  vm.runInNewContext(code, {window, document: {documentElement: root}, localStorage: storage});
+  const attrs = {}, label = {}, clicks = [];
+  const button = {setAttribute: (name, value) => attrs[name] = value, querySelector: () => label, addEventListener: (name, fn) => clicks.push(fn)};
+  window.inovaTheme.bindToggle(button); window.inovaTheme.bindToggle(button);
+  assert.equal(clicks.length, 1);
+  return {root, values, attrs, label, events, click: clicks[0]};
+}
+for (const saved of [undefined, 'light', 'invalid']) assert.equal(boot(saved).root.dataset.theme, 'light');
+const dark = boot('dark');
+assert.equal(dark.root.dataset.theme, 'dark');
+assert.equal(dark.attrs['aria-checked'], 'true');
+assert.equal(dark.label.textContent, 'Escuro');
+dark.click();
+assert.equal(dark.root.dataset.theme, 'light');
+assert.equal(dark.attrs['aria-checked'], 'false');
+assert.equal(dark.values.get('inova.theme'), 'light');
+dark.click();
+assert.equal(boot(dark.values.get('inova.theme')).root.dataset.theme, 'dark');
+dark.events.storage({key: 'inova.theme', newValue: 'light'});
+assert.equal(dark.root.dataset.theme, 'light');
+dark.events.storage({key: 'unrelated', newValue: 'dark'});
+assert.equal(dark.root.dataset.theme, 'light');
+const unavailable = boot(undefined, true); unavailable.click();
+assert.equal(unavailable.root.dataset.theme, 'dark');
+const html = fs.readFileSync('orcamento-publigraf.html', 'utf8');
+assert(html.indexOf('/assets/js/theme.js') < html.indexOf('<style>'));
+console.log('OK: padrão claro, aplicação inicial, alternância, persistência, abas, acessibilidade e storage indisponível.');
