@@ -232,6 +232,7 @@
     let orders = new Map();
     const collapsed = new Set(budget ? [] : ['Entregue']);
     let busy = false;
+    let loadVersion = 0;
     let nativeKey = '';
     let pointerDrag = null;
     let suppressClickUntil = 0;
@@ -299,13 +300,13 @@
     }
 
     async function reload() {
-      if (!board.isConnected) return;
+      if (!board.isConnected || busy) return;
+      const version = ++loadVersion;
       message.textContent = 'Carregando ' + plural + '...';
       try {
-        if (busy) return;
         const data = await (budget ? allBudgets() : allOrders());
         if (budget) boardColumns = [...new Set([...baseColumns, ...data.map(order => order.status)])];
-        if (!board.isConnected) return;
+        if (!board.isConnected || version !== loadVersion) return;
         orders = new Map(data.map(order => [order.key, order]));
         draw();
       } catch (error) {
@@ -319,6 +320,7 @@
       if (!order || !target || target === order.status || busy) return;
       if (!permitted(order, target)) { toast('Este status não está disponível para este pedido.'); return; }
       busy = true;
+      ++loadVersion;
       board.setAttribute('aria-busy', 'true');
       try {
         const resource = order.source === 'documento' ? 'documentos' : 'pedidos';
@@ -340,6 +342,7 @@
         draw();
         toast('Status do ' + noun.toLowerCase() + ' atualizado.');
       } catch (error) {
+        draw();
         toast(error.message || 'Não foi possível atualizar o status.');
       } finally {
         busy = false;
