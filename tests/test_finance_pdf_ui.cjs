@@ -2,6 +2,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const {spawnSync}=require('node:child_process');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
@@ -42,7 +43,9 @@ process.on('exit',()=>server.kill());
  const download=async()=>{
   const waiting=page.waitForEvent('download');await page.locator('#financePDF').click();const d=await waiting;
   assert.match(d.suggestedFilename(),/relatorio-financeiro-2026-10-01-a-2026-10-31\.pdf/);
-  const buffer=fs.readFileSync(await d.path());assert.equal(buffer.subarray(0,5).toString(),'%PDF-');assert(buffer.length>2000);
+  const downloadedPath=await d.path();
+  const pages=spawnSync(process.env.PYTHON_BIN||'python',['-c','from pypdf import PdfReader; import sys; print(len(PdfReader(sys.argv[1]).pages))',downloadedPath],{encoding:'utf8'});assert.equal(pages.stdout.trim(),'3');
+  const buffer=fs.readFileSync(downloadedPath);assert.equal(buffer.subarray(0,5).toString(),'%PDF-');assert(buffer.length>2000);
   await page.waitForFunction(()=>!document.getElementById('financePDF').disabled);
  };
  await download();
