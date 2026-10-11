@@ -131,10 +131,14 @@ class FinanceService:
             "total_paginas": max(1, (total + page_size - 1) // page_size),
         }
 
-    def _entries(self, connection):
+    def _entries(self, connection, include_items=False):
         order_payments, quick_payments = payment_maps(connection)
 
         entries = []
+        structured_items = defaultdict(list)
+        if include_items:
+            for item in connection.execute('SELECT pedido_id,descricao,quantidade,valor_unitario,valor_total,largura,altura,unidade FROM pedido_itens ORDER BY ordem'):
+                structured_items[item['pedido_id']].append(dict(item))
         for row in connection.execute(
             """SELECT pedidos.*, clientes.nome AS cliente_nome, usuarios.nome AS vendedor_nome
                  FROM pedidos LEFT JOIN clientes ON clientes.id = pedidos.cliente_id
@@ -152,6 +156,8 @@ class FinanceService:
                 row["cliente_nome"] or "Consumidor final", "Pedido registrado",
                 row["vendedor_nome"] or "Não informado", row["status"], row["total"], payments,
             ))
+            if include_items:
+                entries[-1]['itens'] = structured_items[row['id']]
 
         for row in connection.execute("SELECT id, numero, dados_json FROM registros WHERE categoria = 'documento'"):
             try:
@@ -177,6 +183,8 @@ class FinanceService:
                 client.get("vendedor") or creator.get("nome") or "Não informado",
                 document.get("status") or "Sem status", document.get("total"), payments,
             ))
+            if include_items:
+                entries[-1]['itens'] = original_items if isinstance(original_items, list) else []
 
         for row in connection.execute("SELECT * FROM vendas_rapidas WHERE cancelado_em IS NULL"):
             payments = list(quick_payments[row["id"]])

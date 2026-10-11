@@ -93,9 +93,12 @@ class WsgiApplication:
         return [content]
 
     def _json(self, start_response, status, body, headers=None):
-        content = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        binary = isinstance(body, bytes)
+        content = body if binary else json.dumps(body, ensure_ascii=False).encode("utf-8")
         phrases = {200: "OK", 201: "Created", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large", 500: "Internal Server Error"}
         response_headers = [("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(content))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin"), ("X-Frame-Options", "DENY")]
+        if binary:
+            response_headers = [(key, value) for key, value in response_headers if key != "Content-Type"]
         response_headers.extend((key, value) for key, value in (headers or {}).items())
         start_response(f"{status} {phrases.get(status, 'OK')}", response_headers)
         return [content]

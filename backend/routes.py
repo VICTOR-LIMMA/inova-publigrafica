@@ -132,6 +132,15 @@ class ApiRoutes:
         if parts == ['api', 'saidas']:
             if method == 'POST': return 201, self.cash_out.create(payload, user)
             raise ApiError(405, 'metodo_nao_permitido', 'Método não permitido para esta rota.')
+        if parts == ['api', 'financeiro', 'relatorio.pdf']:
+            if user['perfil'] != 'administrador':
+                raise ApiError(403, 'sem_permissao', 'Acesso não autorizado.')
+            if method != 'GET':
+                raise ApiError(405, 'metodo_nao_permitido', 'Método não permitido para esta rota.')
+            from .finance_pdf import period_data, build_pdf
+            data = period_data(self.finance, query)
+            filename = 'relatorio-financeiro-' + (data['inicio'] or 'inicio') + '-a-' + (data['fim'] or data['corte']) + '.pdf'
+            return 200, build_pdf(data, user), {'Content-Type': 'application/pdf', 'Content-Disposition': f'attachment; filename="{filename}"'}
         if parts == ['api', 'financeiro', 'saidas']:
             if user['perfil'] != 'administrador':
                 raise ApiError(403, 'sem_permissao', 'Acesso não autorizado.')

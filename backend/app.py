@@ -143,9 +143,11 @@ class PubligrafHandler(SimpleHTTPRequestHandler):
         return candidate
 
     def _send_json(self, status: int, content: Any, headers: dict[str,str] | None = None) -> None:
-        body = json.dumps(content, ensure_ascii=False).encode("utf-8")
+        binary = isinstance(content, bytes)
+        body = content if binary else json.dumps(content, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        if not binary:
+            self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for key,value in (headers or {}).items(): self.send_header(key,value)

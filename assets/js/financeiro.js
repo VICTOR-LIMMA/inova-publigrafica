@@ -216,6 +216,46 @@
     }
   }
 
+  async function exportPDF(button) {
+    const form = document.getElementById('financeFilters');
+    if (!administrator || !form || !form.reportValidity()) return;
+    const start = form.elements.inicio.value, end = form.elements.fim.value;
+    const message = document.getElementById('financeExportError');
+    if (message) message.textContent = '';
+    if (start && end && start > end) {
+      if (message) message.textContent = 'A data inicial não pode ser posterior à final.';
+      return;
+    }
+    const label = button.querySelector('span');
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    label.textContent = 'Gerando PDF...';
+    const query = new URLSearchParams({inicio: start, fim: end});
+    try {
+      const response = await fetch('/api/financeiro/relatorio.pdf?' + query);
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error?.message || 'Não foi possível gerar o relatório PDF.');
+      }
+      if (!response.headers.get('content-type')?.includes('application/pdf')) throw new Error('O servidor não retornou um PDF válido.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `relatorio-financeiro-${start || 'inicio'}-a-${end || localISO(new Date())}.pdf`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      if (message?.isConnected) message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      label.textContent = 'Gerar relatório PDF';
+    }
+  }
+
   function showFinance() {
     if (!administrator) return;
     document.querySelector('.topbar').hidden = true;
@@ -259,8 +299,10 @@
         <div class="finance-filter-actions"><button class="btn btn-primary" type="submit">Aplicar filtros</button><button class="mini-btn" type="button" id="financeClear">Limpar</button></div>
       </form><div class="finance-shortcuts"><span>Período:</span><button type="button" class="mini-btn" data-finance-days="1">Hoje</button><button type="button" class="mini-btn" data-finance-days="7">7 dias</button><button type="button" class="mini-btn" data-finance-days="30">30 dias</button><button type="button" class="mini-btn" data-finance-days="0">Todas as datas</button></div>
       <p class="finance-note">Pedidos e vendas usam a data da venda; recebido usa a data de cada pagamento, mesmo quando o pedido é antigo. Saídas usam a data da saída. Pagamentos antigos sem data individual usam a data original do pedido.</p></section>
+      <div class="finance-report-action"><div><strong>Relatório financeiro completo</strong><small>PDF com pedidos, recebimentos, saídas e pendências. Usa as datas acima, com todos os tipos e formas, independentemente dos outros filtros.</small></div><button type="button" id="financePDF" class="mini-btn"><i data-lucide="file-text" aria-hidden="true"></i><span>Gerar relatório PDF</span></button></div>
       <div id="financeExportError" class="finance-export-error" role="alert" aria-live="polite"></div>
       <div id="financeResults" aria-live="polite"></div>`;
+    view.querySelector('#financePDF').onclick = event => exportPDF(event.currentTarget);
     const filter = view.querySelector('#financeFilters');
     setPeriod(filter, 30);
     filter.onsubmit = event => {event.preventDefault();load()};
