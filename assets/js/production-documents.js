@@ -82,18 +82,19 @@
       status === 'Entregue' && order.outstanding > 0.005);
   }
 
-  function cardFor(order) {
+  function cardFor(order, config) {
+    const {columns, allowed, noun} = config;
     const card = document.createElement('article');
     card.className = 'production-card';
     card.dataset.key = order.key;
     card.draggable = true;
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', 'Abrir pedido número ' + order.number + ', ' + order.client);
+    card.setAttribute('aria-label', 'Abrir ' + noun.toLowerCase() + ' número ' + order.number + ', ' + order.client);
     const heading = document.createElement('div');
     heading.className = 'production-card-heading';
     const number = document.createElement('strong');
-    number.textContent = 'Pedido Nº ' + String(order.number || '').padStart(6, '0');
+    number.textContent = noun + ' Nº ' + String(order.number || '').padStart(6, '0');
     const grip = document.createElement('span');
     grip.className = 'production-grip';
     grip.setAttribute('aria-hidden', 'true');
@@ -104,7 +105,13 @@
     client.className = 'production-card-client';
     client.textContent = order.client;
     card.append(heading, client);
-    if (groupedStatuses.has(order.status)) {
+    if (config.budget) {
+      const attendant = document.createElement('small');
+      attendant.className = 'production-card-description';
+      attendant.textContent = 'Atendimento: ' + (order.attendant || 'Não informado');
+      card.append(attendant);
+    }
+    if (config.budget || groupedStatuses.has(order.status)) {
       const status = document.createElement('small');
       status.className = 'production-card-description';
       status.textContent = 'Status atual: ' + order.status;
@@ -119,7 +126,7 @@
     const footer = document.createElement('div');
     footer.className = 'production-card-footer';
     const deadline = document.createElement('span');
-    deadline.textContent = 'Entrega: ' + dateBR(order.deadline);
+    deadline.textContent = (config.budget ? 'Data: ' : 'Entrega: ') + dateBR(config.budget ? order.date : order.deadline);
     if (order.deadline && order.deadline < new Date().toLocaleDateString('en-CA', {timeZone: 'America/Sao_Paulo'}) && order.status !== 'Entregue') {
       deadline.classList.add('production-late');
     }
@@ -129,7 +136,7 @@
     card.append(footer);
     const select = document.createElement('select');
     select.className = 'production-move-select';
-    select.setAttribute('aria-label', 'Mover pedido número ' + order.number + ' para outro status');
+    select.setAttribute('aria-label', 'Mover ' + noun.toLowerCase() + ' número ' + order.number + ' para outro status');
     select.add(new Option('Mover para…', ''));
     columns.filter(status => status !== order.status && allowed(order, status))
       .forEach(status => select.add(new Option(status, status)));
@@ -169,12 +176,51 @@
     await openStructuredOrder(document.querySelector('.production-board'), {id});
   };
 
-  window.showProductionBoard = async function (host) {
+  window.showProductionBoard = host => showBoard(host, false);
+  window.showBudgetBoard = host => showBoard(host, true);
+
+  async function allBudgets() {
+    return (await request('/api/documentos')).filter(doc => doc.tipo === 'Orçamento').map(doc => ({
+      key: 'documento:' + doc.id, source: 'documento', id: doc.id,
+      number: doc.number || doc.numero, client: doc.cliente?.nome || 'Não informado',
+      status: doc.status || '', total: doc.total, date: doc.data,
+      attendant: doc.cliente?.vendedor, document: doc
+    }));
+  }
+
+  // Reutiliza as opções de recusa do formulário, sem uma segunda lista de motivos.
+  function rejectionReason(board) {
+    return new Promise(resolve => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'production-order-dialog';
+      dialog.innerHTML = '<form><h2>Recusar orçamento</h2><label>Motivo da recusa</label>' +
+        '<div class="production-card-footer"><button class="mini-btn" type="button">Cancelar</button>' +
+        '<button class="mini-btn" type="submit">Confirmar recusa</button></div></form>';
+      const form = dialog.querySelector('form');
+      const select = document.getElementById('fMotivoRecusa').cloneNode(true);
+      select.removeAttribute('id'); select.required = true; select.disabled = false; select.value = '';
+      form.querySelector('label').append(select);
+      const finish = value => { dialog.close(); dialog.remove(); resolve(value); };
+      form.onsubmit = event => { event.preventDefault(); if (form.reportValidity()) finish(select.value); };
+      form.querySelector('[type="button"]').onclick = () => finish(null);
+      dialog.oncancel = event => { event.preventDefault(); finish(null); };
+      board.append(dialog); dialog.showModal(); select.focus();
+    });
+  }
+
+  async function showBoard(host, budget) {
+    const noun = budget ? 'Orçamento' : 'Pedido';
+    const plural = budget ? 'orçamentos' : 'pedidos';
+    const baseColumns = budget ? [...window.publigrafBudgetStatuses] : columns;
+    let boardColumns = [...baseColumns];
+    const permitted = budget ? (order, status) => !!order && baseColumns.includes(status) : allowed;
+    const grouping = budget ? status => status : columnFor;
+    const config = () => ({columns: boardColumns, allowed: permitted, columnFor: grouping, noun, budget});
     host.innerHTML = '<section class="catalog-card full production-board" id="productionBoard">' +
-      '<div class="catalog-head production-board-head"><div><h2>Kanban</h2>' +
-      '<p>Arraste os pedidos entre as etapas ou use “Mover para” no card.</p></div>' +
+      '<div class="catalog-head production-board-head"><div><h2>' + (budget ? 'Kanban Orçamentos' : 'Kanban') + '</h2>' +
+      '<p>Arraste os ' + plural + ' entre as etapas ou use “Mover para” no card.</p></div>' +
       '<button type="button" class="mini-btn" id="productionRefresh">Atualizar</button></div>' +
-      '<p class="production-board-message" role="status">Carregando pedidos...</p>' +
+      '<p class="production-board-message" role="status">Carregando ' + plural + '...</p>' +
       '<div class="production-board-top-scroll" id="productionTopScroll" aria-label="Rolagem horizontal das colunas" tabindex="0"><div class="production-board-top-spacer"></div></div>' +
       '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas do Kanban"></div>' +
       '<dialog id="productionOrderDialog" class="production-order-dialog"></dialog></section>';
@@ -184,7 +230,7 @@
     const topSpacer = topScroll.firstElementChild;
     const message = board.querySelector('.production-board-message');
     let orders = new Map();
-    const collapsed = new Set(['Entregue']);
+    const collapsed = new Set(budget ? [] : ['Entregue']);
     let busy = false;
     let nativeKey = '';
     let pointerDrag = null;
@@ -206,7 +252,7 @@
     function draw() {
       const left = scroll.scrollLeft;
       scroll.replaceChildren();
-      columns.forEach((status, index) => {
+      boardColumns.forEach((status, index) => {
         const column = document.createElement('section');
         column.className = 'production-column';
         column.dataset.productionColumn = status;
@@ -217,11 +263,11 @@
         const title = document.createElement('div');
         title.className = 'production-column-title';
         const label = document.createElement('h3');
-        label.textContent = status;
+        label.textContent = status || 'Status não informado';
         const count = document.createElement('span');
-        const cards = [...orders.values()].filter(order => columnFor(order.status) === status);
+        const cards = [...orders.values()].filter(order => grouping(order.status) === status);
         count.textContent = cards.length;
-        count.setAttribute('aria-label', cards.length + (cards.length === 1 ? ' pedido' : ' pedidos'));
+        count.setAttribute('aria-label', cards.length + (cards.length === 1 ? ' ' + noun.toLowerCase() : ' ' + plural));
         title.append(label, count);
         const toggle = document.createElement('button');
         toggle.type = 'button';
@@ -237,11 +283,11 @@
         list.className = 'production-column-cards';
         list.id = 'production-column-cards-' + index;
         list.hidden = isCollapsed;
-        if (!isCollapsed) cards.forEach(order => list.append(cardFor(order)));
+        if (!isCollapsed) cards.forEach(order => list.append(cardFor(order, config())));
         if (!isCollapsed && !cards.length) {
           const empty = document.createElement('p');
           empty.className = 'production-column-empty';
-          empty.textContent = 'Nenhum pedido';
+          empty.textContent = 'Nenhum ' + noun.toLowerCase();
           list.append(empty);
         }
         column.append(heading, list);
@@ -249,14 +295,16 @@
       });
       scroll.scrollLeft = left;
       syncTopScroll();
-      message.textContent = orders.size + (orders.size === 1 ? ' pedido' : ' pedidos') + ' no quadro';
+      message.textContent = orders.size + (orders.size === 1 ? ' ' + noun.toLowerCase() : ' ' + plural) + ' no quadro';
     }
 
     async function reload() {
       if (!board.isConnected) return;
-      message.textContent = 'Carregando pedidos...';
+      message.textContent = 'Carregando ' + plural + '...';
       try {
-        const data = await allOrders();
+        if (busy) return;
+        const data = await (budget ? allBudgets() : allOrders());
+        if (budget) boardColumns = [...new Set([...baseColumns, ...data.map(order => order.status)])];
         if (!board.isConnected) return;
         orders = new Map(data.map(order => [order.key, order]));
         draw();
@@ -269,22 +317,28 @@
     async function move(key, target) {
       const order = orders.get(key);
       if (!order || !target || target === order.status || busy) return;
-      if (!allowed(order, target)) { toast('Este status não está disponível para este pedido.'); return; }
+      if (!permitted(order, target)) { toast('Este status não está disponível para este pedido.'); return; }
       busy = true;
       board.setAttribute('aria-busy', 'true');
       try {
         const resource = order.source === 'documento' ? 'documentos' : 'pedidos';
+        const change = {status: target};
+        if (budget && target === 'Recusado') {
+          change.motivoRecusa = await rejectionReason(board);
+          if (!change.motivoRecusa || !board.isConnected) return;
+        }
         const result = await request('/api/' + resource + '/' + encodeURIComponent(order.id) + '/status', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({status: target})
+          body: JSON.stringify(change)
         });
         order.status = result.status;
+        if (budget) order.document = result;
         if (order.source === 'documento') {
           order.outstanding = Number(result.valorRestante ?? order.outstanding);
           document.dispatchEvent(new Event('publigraf:documents-changed'));
         }
         draw();
-        toast('Status do pedido atualizado.');
+        toast('Status do ' + noun.toLowerCase() + ' atualizado.');
       } catch (error) {
         toast(error.message || 'Não foi possível atualizar o status.');
       } finally {
@@ -300,7 +354,7 @@
 
     function locate(x, y, key) {
       const column = document.elementFromPoint(x, y)?.closest('[data-production-column]');
-      return column && board.contains(column) && allowed(orders.get(key), column.dataset.productionColumn)
+      return column && board.contains(column) && permitted(orders.get(key), column.dataset.productionColumn)
         ? column : null;
     }
 
@@ -314,11 +368,15 @@
         draw();
         return;
       }
-      if (event.target.closest('select') || Date.now() < suppressClickUntil) return;
+      if (busy || event.target.closest('select') || Date.now() < suppressClickUntil) return;
       const card = event.target.closest('.production-card');
       if (!card || !board.contains(card)) return;
       const order = orders.get(card.dataset.key);
-      if (order?.source === 'documento') window.openOrderDetail?.(order.number);
+      if (budget && order) {
+        window.publigrafRouter.navigate('orcamento');
+        window.openDocumentEditor(order.document);
+        document.getElementById('fStatus').dispatchEvent(new Event('change'));
+      } else if (order?.source === 'documento') window.openOrderDetail?.(order.number);
       else if (order) openStructuredOrder(board, order);
     });
     board.addEventListener('keydown', event => {
@@ -359,6 +417,7 @@
     });
     board.addEventListener('dragend', () => {
       nativeKey = '';
+      suppressClickUntil = Date.now() + 400;
       clearHighlight();
       board.querySelectorAll('.production-card.is-dragging').forEach(card =>
         card.classList.remove('is-dragging'));
@@ -410,6 +469,6 @@
     board.addEventListener('pointerup', endPointer);
     board.addEventListener('pointercancel', endPointer);
     await reload();
-  };
+  }
 })();
 

@@ -7,6 +7,7 @@
     pedido: '/pedidos',
     'vendas-rapidas': '/venda-rapida',
     producao: '/kanban',
+    'kanban-orcamentos': '/kanban-orcamentos',
     agenda: '/agenda-pedidos',
     clientes: '/clientes',
     produtos: '/produtos',

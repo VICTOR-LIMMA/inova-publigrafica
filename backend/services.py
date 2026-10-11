@@ -20,6 +20,7 @@ REJECTION_REASONS = {
     "Prazo", "Valor", "Especificação do pedido", "Demora da resposta INOVA",
     "Sem retorno do cliente",
 }
+BUDGET_STATUSES = {"Aguardando aprovação", "Aprovado", "Recusado"}
 ORDER_STATUSES = {
     "Arte-Final", "Enviar para produção", "Aguardando Liberação de Produção",
     "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
@@ -155,9 +156,9 @@ class RecordService:
         return data
 
     def update_document_status(self, record_id: str, change: Any) -> dict[str, Any]:
-        """Atualiza somente o status de um pedido salvo no formulário de documentos."""
-        if (not isinstance(change, dict) or set(change) != {"status"}
-                or not isinstance(change["status"], str) or change["status"] not in ORDER_STATUSES):
+        """Atualiza somente o status oficial de um documento, preservando os demais dados."""
+        if (not isinstance(change, dict) or not {"status"} <= set(change) <= {"status", "motivoRecusa"}
+                or not isinstance(change["status"], str)):
             raise ValidationError("Status de pedido inválido.")
         if not record_id or len(record_id) > 200:
             raise ValidationError("Identificador inválido.")
@@ -172,8 +173,16 @@ class RecordService:
                 document = json.loads(row["dados_json"])
             except (TypeError, ValueError, json.JSONDecodeError) as error:
                 raise ValidationError("Não foi possível ler o pedido.") from error
-            if not isinstance(document, dict) or document.get("tipo") != "Pedido":
-                raise ValidationError("Este registro não é um pedido.")
+            if not isinstance(document, dict) or document.get("tipo") not in {"Pedido", "Orçamento"}:
+                raise ValidationError("Este registro não é um pedido ou orçamento.")
+            is_budget = document["tipo"] == "Orçamento"
+            valid_statuses = BUDGET_STATUSES if is_budget else ORDER_STATUSES
+            if change["status"] not in valid_statuses or (not is_budget and set(change) != {"status"}):
+                raise ValidationError("Status de documento inválido.")
+            if is_budget:
+                document["status"] = change["status"]
+                document["motivoRecusa"] = change.get("motivoRecusa")
+                self._validate_budget_rejection(document)
 
             if change["status"] == "Entregue":
                 total = self._payment_number(document.get("total", 0))
@@ -397,7 +406,7 @@ class RecordService:
             # autoria e atendimento original são preservados no fluxo de save.
             if incoming.get("tipo") != "Orçamento":
                 raise ValidationError("Use a conversão de orçamento para criar o pedido.")
-            if (incoming.get("status") not in {"Aguardando aprovação", "Aprovado", "Recusado"}
+            if (incoming.get("status") not in BUDGET_STATUSES
                     and incoming.get("status") != previous.get("status")):
                 raise ValidationError("Status de orçamento inválido.")
             return

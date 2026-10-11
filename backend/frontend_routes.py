@@ -2,7 +2,7 @@
 
 FRONTEND_PATHS = frozenset({
     "/", "/dashboard", "/financeiro", "/orcamentos", "/pedidos",
-    "/venda-rapida", "/kanban", "/agenda-pedidos", "/clientes",
+    "/venda-rapida", "/kanban", "/kanban-orcamentos", "/agenda-pedidos", "/clientes",
     "/produtos", "/categorias", "/documentos-antigos", "/usuarios",
 })
 

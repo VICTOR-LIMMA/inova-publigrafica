@@ -578,7 +578,7 @@
 <link rel="stylesheet" href="/assets/css/app.css">
 <link rel="stylesheet" href="/assets/css/premium.css">
 <link rel="stylesheet" href="/assets/css/requested-changes.css?v=20261005-5">
-<link rel="stylesheet" href="/assets/css/production-kanban.css?v=20261007-kanban">
+<link rel="stylesheet" href="/assets/css/production-kanban.css?v=20261011-budget-kanban">
 <link rel="stylesheet" href="/assets/css/financeiro.css?v=20261011-1">
 <link rel="stylesheet" href="/assets/css/theme.css?v=20261010-1">
 <link rel="stylesheet" href="/assets/css/notifications.css?v=20261010-1">
@@ -662,6 +662,7 @@
     <div class="tab active" data-tab="orcamento">Orçamentos</div>
     <div class="tab" data-tab="os">O.S.</div>
     <div class="tab" data-tab="producao">Kanban</div>
+    <div class="tab" data-tab="kanban-orcamentos">Kanban Orçamentos</div>
     <div class="tab" data-tab="agenda">Agenda de pedidos</div>
     <div class="tab" data-tab="dashboard">Dashboard</div>
     <div class="tab" data-tab="documentos-antigos">Documentos antigos</div>
@@ -893,6 +894,7 @@
   let docsCache = [];
   let historyStatusFilter = '';
   const budgetStatuses = ['Aguardando aprovação', 'Aprovado', 'Recusado'];
+  window.publigrafBudgetStatuses = Object.freeze(budgetStatuses);
   const orderStatuses = ['Arte-Final', 'Enviar para produção', 'Aguardando Liberação de Produção', 'Produção', 'Parcialmente Entregue', 'Disponível para Retirada', 'Entregue'];
   const statusBadgeClasses = {Rascunho:'status-rascunho', Enviado:'status-enviado', Aprovado:'status-aprovado', Rejeitado:'status-rejeitado', Recusado:'status-recusado'};
 
@@ -1917,7 +1919,7 @@
       document.querySelector('.topbar').hidden=!isDocument;
       documentView.hidden=!isDocument;
       catalogView.hidden=isDocument;
-      if(resource==='pedidos') await showOrders(); else if(resource==='producao') await showProduction(); else if(resource==='agenda') await window.showDeliveryAgenda?.(); else if(resource==='dashboard') await showDashboard(); else if(resource==='documentos-antigos') await showLegacyDocuments(); else if(!isDocument) await showCatalog(resource);
+      if(resource==='pedidos') await showOrders(); else if(resource==='producao') await showProduction(); else if(resource==='kanban-orcamentos') await window.showBudgetBoard(catalogView); else if(resource==='agenda') await window.showDeliveryAgenda?.(); else if(resource==='dashboard') await showDashboard(); else if(resource==='documentos-antigos') await showLegacyDocuments(); else if(!isDocument) await showCatalog(resource);
     });
   });
 
@@ -1931,14 +1933,14 @@
 </script>
 
 <script src="/assets/js/requested-dashboard.js?v=20261005-2"></script>
-<script src="/assets/js/frontend-routes.js?v=20261007-kanban"></script>
-<script src="/assets/js/app.js?v=20261007-kanban"></script>
+<script src="/assets/js/frontend-routes.js?v=20261011-budget-kanban"></script>
+<script src="/assets/js/app.js?v=20261011-budget-kanban"></script>
 <script src="/assets/js/navigation.js"></script>
 <script src="/assets/js/document-summary.js"></script>
 <script src="/assets/js/dashboard-filter.js?v=20260928-1"></script>
 <script src="/assets/js/dashboard-status-update.js?v=20260929-1"></script>
 <script src="/assets/js/dashboard-documents.js?v=20261005-2"></script>
-<script src="/assets/js/production-documents.js?v=20261007-kanban-2"></script>
+<script src="/assets/js/production-documents.js?v=20261011-budget-kanban"></script>
 <script src="/assets/js/page-state.js"></script>
 <script src="/assets/js/users.js"></script>
 <script src="/assets/js/financeiro.js?v=20261011-2"></script>

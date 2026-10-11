@@ -64,3 +64,7 @@
   .production-column.is-collapsed { flex-basis: min(176px, 55vw); }
 }
 
+
+.production-column[data-production-column="Aguardando aprovação"] { --production-accent: #d49a00; --production-tint: #fff8df; --production-ink: #775500; }
+.production-column[data-production-column="Aprovado"] { --production-accent: var(--pg-green); --production-tint: #e9faf3; --production-ink: #08734f; }
+.production-column[data-production-column="Recusado"] { --production-accent: #d73754; --production-tint: #fff0f3; --production-ink: #a3203b; }
