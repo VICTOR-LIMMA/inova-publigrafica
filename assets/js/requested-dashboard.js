@@ -209,10 +209,12 @@
         content.className = '';
         content.innerHTML = `<div class="dashboard-metrics"><div class="dash-grid dashboard-status-grid">${statusCards.join('')}</div>${financialCards.length ? `<div class="dash-grid dashboard-finance-grid">${financialCards.join('')}</div>` : ''}</div>
         <div class="dashboard-charts"><div class="dash-chart"><div class="dash-chart-head"><h2>Valor pago por data do pagamento</h2><span class="daily-goal-value">${money(dailySales)} de ${money(dailyGoal)}</span></div><div class="daily-goal"><div class="daily-goal-info"><strong>Meta diária</strong><span>Progresso dos pagamentos registrados hoje</span>${root.pode_editar_meta_diaria ? '<button type="button" class="mini-btn daily-goal-edit">Alterar meta</button>' : ''}</div><div class="daily-goal-track" role="progressbar" aria-label="Meta diária de valores pagos" aria-valuemin="0" aria-valuemax="${dailyGoal}" aria-valuenow="${dailySales}"><span style="width:${Math.min(100,dailySales/dailyGoal*100)}%"></span></div><b>${Math.min(100,Math.round(dailySales/dailyGoal*100))}%</b></div>${weeklyTrend(week)}</div>
+        <section class="dash-chart dashboard-deliveries" id="dashboardDeliveries" aria-labelledby="dashboardDeliveriesTitle"><div class="dashboard-deliveries-head"><div><h2 id="dashboardDeliveriesTitle">Pedidos do dia</h2><p data-deliveries-date></p><p data-deliveries-count aria-live="polite"></p></div><button type="button" class="mini-btn" data-deliveries-agenda>Ver na Agenda</button></div><div class="dashboard-deliveries-list" data-deliveries-list tabindex="0" role="region" aria-label="Pedidos com entrega hoje"><p class="dash-empty">Carregando pedidos do dia…</p></div></section>
         <section class="dash-chart seller-chart" aria-labelledby="sellerChartTitle"><div class="dash-chart-head"><h2 id="sellerChartTitle">Vendas por atendimento</h2><span class="daily-goal-value">Total: ${money(root.total_vendido)}</span></div><p class="seller-chart-description">Valores pagos em pedidos e vendas rápidas no período selecionado.</p>${sellerPie(root.vendas_por_vendedor || [])}</section></div>
         <div class="catalog-view"><div class="catalog-card"><h2>Pedidos por status</h2><div class="catalog-list">${(root.por_status || []).map(item => `<div class="catalog-item"><strong>${escape(item.status)}</strong><span>${item.total}</span></div>`).join('') || '<div class="dash-empty">Sem pedidos no período.</div>'}</div></div><div class="catalog-card"><h2>Produtos mais vendidos</h2><div class="catalog-list">${(root.produtos_mais_vendidos || []).map(item => `<div class="catalog-item"><strong>${escape(item.descricao)}</strong><span>${item.quantidade}</span></div>`).join('') || '<div class="dash-empty">Sem produtos vendidos no período.</div>'}</div></div></div>`;
         content.querySelector('#dashAddExpense')?.addEventListener('click', openExpenseDialog);
         enableTrendTooltips(content);
+        window.mountDashboardDeliveries?.();
         const editButton = content.querySelector('.daily-goal-edit');
         if (editButton) editButton.onclick = () => {
           const form = document.createElement('form');
@@ -252,3 +254,4 @@
     await load(1);
   };
 })();
+

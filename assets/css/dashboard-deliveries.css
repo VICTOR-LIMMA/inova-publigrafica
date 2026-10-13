@@ -1,0 +1,27 @@
+/* Três cards independentes; o gráfico mantém espaço para os sete dias. */
+.dashboard-charts { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.dashboard-charts > .seller-chart { grid-column: 1 / -1; }
+.dashboard-deliveries { min-width: 0; color: var(--pg-text); background: var(--pg-card); }
+.dashboard-deliveries-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.dashboard-deliveries-head h2 { margin: 0 0 6px; font-size: 16px; }
+.dashboard-deliveries-head p { margin: 3px 0; color: var(--pg-muted); font-size: 12px; }
+.dashboard-deliveries-list { max-height: 330px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 5px; }
+.dashboard-delivery-item { border: 1px solid var(--pg-border); border-radius: 10px; padding: 12px; margin-bottom: 10px; font-size: 12px; overflow-wrap: anywhere; }
+.dashboard-delivery-item:last-child { margin-bottom: 0; }
+.dashboard-delivery-title { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.dashboard-delivery-client { display: block; margin-top: 7px; font-weight: 600; }
+.dashboard-delivery-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 6px 0; color: var(--pg-muted); line-height: 1.5; }
+.dashboard-delivery-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.dashboard-delivery-footer span { color: var(--pg-muted); font-size: 11px; }
+.dashboard-delivery-footer strong { display: block; color: var(--pg-text); font-size: 13px; }
+.dashboard-delivery-completed { display: block; color: var(--pg-text); font-weight: 600; margin: 6px 0; }
+.dashboard-delivery-item.is-completed { border-left: 3px solid #35a76d; }
+.dashboard-deliveries :focus-visible { outline: 2px solid var(--pg-purple); outline-offset: 2px; }
+@media (min-width: 1700px) {
+  .dashboard-charts { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .85fr); }
+  .dashboard-charts > .seller-chart { grid-column: auto; }
+}
+@media (max-width: 1000px) {
+  .dashboard-charts { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-charts > .seller-chart { grid-column: auto; }
+}

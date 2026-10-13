@@ -7,6 +7,7 @@ from datetime import date
 
 from .database import database_connection
 from .errors import ValidationError
+from .payment_dates import local_today
 
 
 FINAL_STATUSES = {"Entregue", "Entregue", "Cancelado"}
@@ -16,7 +17,33 @@ class DeliveryScheduleService:
     def __init__(self, database_path):
         self.database_path = database_path
 
-    def month(self, query: dict[str, list[str]]):
+    def today(self):
+        """Mesma programação da Agenda, com concluídos apenas neste painel."""
+        today = local_today()
+        schedule = self.month({"mes": [today[:7]]}, include_completed=True)
+        orders = {
+            (item["origem"], item["id"]): item
+            for item in schedule["pedidos"] if item["data_entrega"] == today
+        }
+        # O cadastro atual tem prazo por pedido, não por item. Todos os seus
+        # itens seguem esse prazo; não inferir novas regras a partir do status.
+        with database_connection(self.database_path) as connection:
+            rows = connection.execute(
+                "SELECT pedido_itens.pedido_id, pedido_itens.descricao "
+                "FROM pedido_itens JOIN pedidos ON pedidos.id = pedido_itens.pedido_id "
+                "WHERE pedidos.prazo_entrega = ? ORDER BY pedido_itens.ordem", (today,)
+            ).fetchall()
+        descriptions = {}
+        for row in rows:
+            descriptions.setdefault(row["pedido_id"], []).append(row["descricao"])
+        for item in orders.values():
+            if item["origem"] == "pedido_estruturado":
+                item["descricao"] = ", ".join(descriptions.get(item["id"], [])) or "Pedido sem itens"
+        return {"data": today, "fuso": "America/Sao_Paulo", "quantidade": len(orders),
+                "pedidos": list(orders.values())}
+
+    def month(self, query: dict[str, list[str]], *, include_completed=False):
+        excluded = FINAL_STATUSES - {"Entregue"} if include_completed else FINAL_STATUSES
         month = (query.get("mes", [date.today().strftime("%Y-%m")])[0] or "").strip()
         try:
             year, number = (int(part) for part in month.split("-"))
@@ -55,7 +82,7 @@ class DeliveryScheduleService:
                 "finalizado": row["status"] in FINAL_STATUSES,
             }
             for row in rows
-            if row["status"] not in FINAL_STATUSES
+            if row["status"] not in excluded
         ]
 
         for row in legacy_rows:
@@ -66,7 +93,7 @@ class DeliveryScheduleService:
             if document.get("tipo") != "Pedido":
                 continue
             status = str(document.get("status") or "Sem status")
-            if status in FINAL_STATUSES:
+            if status in excluded:
                 continue
             deadline = str(document.get("prazoEntrega") or "")
             if not start <= deadline < end:
@@ -96,3 +123,4 @@ class DeliveryScheduleService:
             return float(value or 0)
         except (TypeError, ValueError):
             return 0.0
+

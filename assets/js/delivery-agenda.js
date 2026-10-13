@@ -96,7 +96,11 @@
   window.showDeliveryAgenda = async function () {
     const host = document.getElementById('catalogView');
     if (!host) return;
-    const currentMonth = localDate().slice(0, 7);
+    // O atalho do Dashboard seleciona a data antes da navegação existente.
+    const targetDate = window.publigrafDeliveryAgendaDate;
+    delete window.publigrafDeliveryAgendaDate;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(targetDate || '')) selectedDate = targetDate;
+    const currentMonth = (targetDate || localDate()).slice(0, 7);
     host.innerHTML = `<section class="catalog-card full delivery-agenda"><div class="catalog-head delivery-agenda-head"><div><h2>Agenda de pedidos</h2><p>Consulte os pedidos com entrega pendente por data de entrega.</p></div><div class="delivery-month-controls"><button type="button" class="mini-btn" id="deliveryPrevious" aria-label="Mês anterior">‹</button><input id="deliveryMonth" type="month" value="${currentMonth}" aria-label="Mês da agenda"><button type="button" class="mini-btn" id="deliveryNext" aria-label="Próximo mês">›</button></div></div><div id="deliveryAgendaContent"></div></section>`;
     const input = host.querySelector('#deliveryMonth');
     host.querySelector('#deliveryPrevious').onclick = () => loadAgenda(moveMonth(input.value, -1));
@@ -105,3 +109,4 @@
     await loadAgenda(currentMonth);
   };
 })();
+
