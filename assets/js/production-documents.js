@@ -170,7 +170,7 @@
   window.openProductionOrder = async function (id) {
     const start = Date.now();
     while (!document.querySelector('.production-board')) {
-      if (Date.now() - start > 10000) { toast('Não foi possível abrir o Kanban.'); return; }
+      if (Date.now() - start > 10000) { toast('Não foi possível abrir o Kanban Pedidos.'); return; }
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     await openStructuredOrder(document.querySelector('.production-board'), {id});
@@ -217,12 +217,12 @@
     const grouping = budget ? status => status : columnFor;
     const config = () => ({columns: boardColumns, allowed: permitted, columnFor: grouping, noun, budget});
     host.innerHTML = '<section class="catalog-card full production-board" id="productionBoard">' +
-      '<div class="catalog-head production-board-head"><div><h2>' + (budget ? 'Kanban Orçamentos' : 'Kanban') + '</h2>' +
+      '<div class="catalog-head production-board-head"><div><h2>' + (budget ? 'Kanban Orçamentos' : 'Kanban Pedidos') + '</h2>' +
       '<p>Arraste os ' + plural + ' entre as etapas ou use “Mover para” no card.</p></div>' +
       '<button type="button" class="mini-btn" id="productionRefresh">Atualizar</button></div>' +
       '<p class="production-board-message" role="status">Carregando ' + plural + '...</p>' +
       '<div class="production-board-top-scroll" id="productionTopScroll" aria-label="Rolagem horizontal das colunas" tabindex="0"><div class="production-board-top-spacer"></div></div>' +
-      '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas do Kanban"></div>' +
+      '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas do ' + (budget ? 'Kanban Orçamentos' : 'Kanban Pedidos') + '"></div>' +
       '<dialog id="productionOrderDialog" class="production-order-dialog"></dialog></section>';
     const board = host.querySelector('#productionBoard');
     const scroll = board.querySelector('#productionColumns');
