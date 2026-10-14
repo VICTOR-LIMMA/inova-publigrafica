@@ -78,7 +78,7 @@ class QuickSaleService:
 
     def payments(self, sale_id, user):
         with database_connection(self.database_path) as connection:
-            self._sale(connection, sale_id, user)
+            self._sale(connection, sale_id, user, read_only=True)
             rows = connection.execute(
                 "SELECT * FROM vendas_rapidas_pagamentos WHERE venda_rapida_id = ? ORDER BY criado_em DESC", (sale_id,)
             ).fetchall()
@@ -146,16 +146,13 @@ class QuickSaleService:
             if value:
                 where.append(column + " ?")
                 args.append(value)
-        if user["perfil"] == "vendedor":
-            where.append("COALESCE(vendedor_id, usuario_id) = ?")
-            args.append(user["id"])
         return where, args
 
-    def _sale(self, connection, sale_id, user):
+    def _sale(self, connection, sale_id, user, *, read_only=False):
         row = connection.execute("SELECT * FROM vendas_rapidas WHERE id = ?", (sale_id,)).fetchone()
         if not row:
             raise ValidationError("Venda rápida não encontrada.")
-        if user["perfil"] == "vendedor" and (row["vendedor_id"] or row["usuario_id"]) != user["id"]:
+        if not read_only and user["perfil"] == "vendedor" and (row["vendedor_id"] or row["usuario_id"]) != user["id"]:
             raise ValidationError("Acesso não autorizado a esta venda rápida.")
         if row["cancelado_em"]:
             raise ValidationError("Esta venda rápida foi cancelada.")
@@ -215,3 +212,4 @@ class QuickSaleService:
         if amount < 0 or (not allow_zero and amount <= 0):
             raise ValidationError(f"{label} deve ser maior que zero.")
         return amount
+
