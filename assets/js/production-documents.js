@@ -220,6 +220,7 @@
       '<div class="catalog-head production-board-head"><div><h2>' + (budget ? 'Kanban Orçamentos' : 'Kanban Pedidos') + '</h2>' +
       '<p>Arraste os ' + plural + ' entre as etapas ou use “Mover para” no card.</p></div>' +
       '<button type="button" class="mini-btn" id="productionRefresh">Atualizar</button></div>' +
+      '<div id="boardSearchHost"></div>' +
       '<p class="production-board-message" role="status">Carregando ' + plural + '...</p>' +
       '<div class="production-board-top-scroll" id="productionTopScroll" aria-label="Rolagem horizontal das colunas" tabindex="0"><div class="production-board-top-spacer"></div></div>' +
       '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas do ' + (budget ? 'Kanban Orçamentos' : 'Kanban Pedidos') + '"></div>' +
@@ -230,6 +231,12 @@
     const topSpacer = topScroll.firstElementChild;
     const message = board.querySelector('.production-board-message');
     let orders = new Map();
+    let searchTerm = '';
+    window.publigrafRecordSearch.mount(board.querySelector('#boardSearchHost'), {
+      id: 'boardSearch', label: 'Buscar ' + plural,
+      hint: 'Pesquisa por cliente ou número em todas as colunas deste quadro.',
+      onChange: term => { searchTerm = term; draw(); },
+    });
     const collapsed = new Set(budget ? [] : ['Entregue']);
     let busy = false;
     let loadVersion = 0;
@@ -253,11 +260,12 @@
     function draw() {
       const left = scroll.scrollLeft;
       scroll.replaceChildren();
+      const matchingOrders = [...orders.values()].filter(order => window.publigrafRecordSearch.matches(searchTerm, order.client, order.number));
       boardColumns.forEach((status, index) => {
         const column = document.createElement('section');
         column.className = 'production-column';
         column.dataset.productionColumn = status;
-        const isCollapsed = collapsed.has(status);
+        const isCollapsed = !searchTerm && collapsed.has(status);
         column.classList.toggle('is-collapsed', isCollapsed);
         const heading = document.createElement('header');
         heading.className = 'production-column-head';
@@ -266,12 +274,13 @@
         const label = document.createElement('h3');
         label.textContent = status || 'Status não informado';
         const count = document.createElement('span');
-        const cards = [...orders.values()].filter(order => grouping(order.status) === status);
+        const cards = matchingOrders.filter(order => grouping(order.status) === status);
         count.textContent = cards.length;
         count.setAttribute('aria-label', cards.length + (cards.length === 1 ? ' ' + noun.toLowerCase() : ' ' + plural));
         title.append(label, count);
         const toggle = document.createElement('button');
         toggle.type = 'button';
+        toggle.hidden = !!searchTerm;
         toggle.className = 'production-column-toggle';
         toggle.dataset.productionToggle = status;
         toggle.setAttribute('aria-controls', 'production-column-cards-' + index);
@@ -296,7 +305,7 @@
       });
       scroll.scrollLeft = left;
       syncTopScroll();
-      message.textContent = orders.size + (orders.size === 1 ? ' ' + noun.toLowerCase() : ' ' + plural) + ' no quadro';
+      message.textContent = searchTerm ? (matchingOrders.length ? matchingOrders.length + ' de ' + orders.size + ' ' + plural + ' encontrados' : 'Nenhum ' + noun.toLowerCase() + ' encontrado com esse nome ou número.') : orders.size + (orders.size === 1 ? ' ' + noun.toLowerCase() : ' ' + plural) + ' no quadro';
     }
 
     async function reload() {
@@ -474,4 +483,5 @@
     await reload();
   }
 })();
+
 

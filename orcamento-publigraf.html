@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="/assets/js/theme.js?v=20261010-1"></script>
+<script src="/assets/js/record-search.js?v=20261013-1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Inova Digital · Orçamentos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -584,6 +585,7 @@
 <link rel="stylesheet" href="/assets/css/notifications.css?v=20261010-1">
 <link rel="stylesheet" href="/assets/css/document-layout.css?v=20261010-1">
 <link rel="stylesheet" href="/assets/css/dashboard-deliveries.css?v=20261013-1">
+<link rel="stylesheet" href="/assets/css/record-search.css?v=20261013-1">
 <script defer src="https://unpkg.com/lucide@latest"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -730,6 +732,8 @@
       <div class="card no-print document-history-card">
         <h2 class="card-title"><span class="num">03</span> Histórico de documentos</h2>
         <div class="hint" style="margin:-8px 0 12px;">Os documentos ficam salvos no servidor e podem ser consultados por usuários autorizados.</div>
+        <div id="historySearchHost"></div>
+        <p id="historySearchCount" class="record-search-count" role="status" hidden></p>
         <div class="budget-history-filters" id="budgetHistoryFilters">
           <div class="budget-status-tabs" id="budgetStatusTabs" aria-label="Filtrar orçamentos por status">
             <button type="button" data-status="" aria-pressed="true">Todos</button>
@@ -1320,16 +1324,20 @@
     return badges.join('');
   }
 
+  let historySearchTerm = '';
   function renderHistory(){
     const historyType = window.publigrafDocumentType || els.tipo.value;
-    const visibleDocs = docsCache.filter(doc => doc.tipo === historyType && (
+    const visibleDocs = docsCache.filter(doc => doc.tipo === historyType && window.publigrafRecordSearch.matches(historySearchTerm, doc.cliente?.nome || doc.clienteNome, doc.number || doc.numero) && (
       historyType !== 'Orçamento' ||
       (!historyStatusFilter || doc.status === historyStatusFilter) &&
       (!historyStatusFilter || historyStatusFilter !== 'Recusado' ||
         !els.budgetReasonFilter.value || doc.motivoRecusa === els.budgetReasonFilter.value)
     ));
+    const searchCount = document.getElementById('historySearchCount');
+    searchCount.hidden = !historySearchTerm;
+    searchCount.textContent = `${visibleDocs.length} ${visibleDocs.length === 1 ? 'registro encontrado' : 'registros encontrados'}`;
     if(visibleDocs.length === 0){
-      els.historyList.innerHTML = `<div class="history-empty">${historyType === 'Orçamento' && docsCache.some(doc => doc.tipo === historyType) ? 'Nenhum orçamento encontrado para este filtro.' : 'Nenhum documento salvo ainda.'}</div>`;
+      els.historyList.innerHTML = `<div class="history-empty">${historySearchTerm ? 'Nenhum registro encontrado com esse nome ou número nos filtros atuais.' : historyType === 'Orçamento' && docsCache.some(doc => doc.tipo === historyType) ? 'Nenhum orçamento encontrado para este filtro.' : 'Nenhum documento salvo ainda.'}</div>`;
       return;
     }
     els.historyList.innerHTML = visibleDocs.map(d => `
@@ -1368,6 +1376,11 @@
     renderHistory();
   });
   els.budgetReasonFilter.addEventListener('change', renderHistory);
+  window.publigrafHistorySearch = window.publigrafRecordSearch.mount(document.getElementById('historySearchHost'), {
+    id: 'historySearch', label: 'Buscar por cliente ou número',
+    hint: 'Pesquisa o histórico desta tela, respeitando os filtros selecionados.',
+    onChange: term => { historySearchTerm = term; renderHistory(); },
+  });
 
   async function refreshHistory(){
     try{
@@ -1941,7 +1954,7 @@
 <script src="/assets/js/dashboard-filter.js?v=20260928-1"></script>
 <script src="/assets/js/dashboard-status-update.js?v=20260929-1"></script>
 <script src="/assets/js/dashboard-documents.js?v=20261005-2"></script>
-<script src="/assets/js/production-documents.js?v=20261013-menu"></script>
+<script src="/assets/js/production-documents.js?v=20261013-search"></script>
 <script src="/assets/js/page-state.js"></script>
 <script src="/assets/js/users.js"></script>
 <script src="/assets/js/financeiro.js?v=20261011-2"></script>
@@ -1953,10 +1966,10 @@
 <script src="/assets/js/quick-sales-dashboard.js?v=20261005-1"></script>
 <script src="/assets/js/product-autocomplete.js?v=20260928-2"></script>
 <script src="/assets/js/client-autocomplete.js?v=20261001-1"></script>
-<script src="/assets/js/document-pages.js"></script>
+<script src="/assets/js/document-pages.js?v=20261013-search"></script>
 <script src="/assets/js/dashboard-goal.js?v=20260929-1"></script>
 <script src="/assets/js/dashboard-drilldown.js?v=20261006-3"></script>
-<script src="/assets/js/delivery-agenda.js?v=20261013-1"></script>
+<script src="/assets/js/delivery-agenda.js?v=20261013-search"></script>
 <script src="/assets/js/dashboard-deliveries.js?v=20261013-1"></script>
 <script src="/assets/js/confirmed-date-picker.js?v=20260928-1"></script>
 <script src="/assets/js/order-detail.js?v=20261002-1"></script>

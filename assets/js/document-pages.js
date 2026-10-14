@@ -18,7 +18,9 @@
 
   function setPageVisual(type) {
     const [tab, title, subtitle, historyTitle] = pages[type];
+    const previousType = window.publigrafDocumentType;
     window.publigrafDocumentType = type;
+    if (previousType !== type) window.publigrafHistorySearch?.reset();
     document.getElementById('pageTitle').textContent = title;
     document.getElementById('pageSubtitle').textContent = subtitle;
     document.querySelectorAll('.sidebar-nav [data-tab]').forEach(button => {
@@ -90,3 +92,4 @@
   });
   new MutationObserver(normalizeSidebar).observe(document.documentElement, { childList: true, subtree: true });
 })();
+
