@@ -68,3 +68,16 @@
 .production-column[data-production-column="Aguardando aprovação"] { --production-accent: #d49a00; --production-tint: #fff8df; --production-ink: #775500; }
 .production-column[data-production-column="Aprovado"] { --production-accent: var(--pg-green); --production-tint: #e9faf3; --production-ink: #08734f; }
 .production-column[data-production-column="Recusado"] { --production-accent: #d73754; --production-tint: #fff0f3; --production-ink: #a3203b; }
+
+
+/* Somente orçamentos: dividir a largura real entre as colunas abertas.
+   O mínimo legível mantém a rolagem existente quando o quadro fica estreito. */
+.budget-board .production-column { flex: 1 0 min(280px, 100%); }
+.budget-board .production-column.is-collapsed { flex: 0 0 176px; }
+.budget-board .production-column-cards {
+  /* Até três posições; cada card recebe ao menos 224px quando há espaço.
+     auto-fill mantém a mesma largura mesmo com poucos orçamentos. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(224px, calc((100% - 18px) / 3))), 1fr));
+}
+.budget-board .production-column-empty { grid-column: 1 / -1; }
+.budget-board .production-card-footer { flex-wrap: wrap; }

@@ -226,6 +226,7 @@
       '<div class="production-board-scroll" id="productionColumns" aria-label="Etapas do ' + (budget ? 'Kanban Orçamentos' : 'Kanban Pedidos') + '"></div>' +
       '<dialog id="productionOrderDialog" class="production-order-dialog"></dialog></section>';
     const board = host.querySelector('#productionBoard');
+    board.classList.toggle('budget-board', budget);
     const scroll = board.querySelector('#productionColumns');
     const topScroll = board.querySelector('#productionTopScroll');
     const topSpacer = topScroll.firstElementChild;
@@ -483,5 +484,6 @@
     await reload();
   }
 })();
+
 
 
