@@ -92,6 +92,7 @@
         <div class="order-detail-main">
           <section class="order-detail-card"><h3 class="order-detail-section-title"><span>01</span>Resumo do pedido</h3>
             <div class="order-detail-summary"><div class="order-detail-meta"><span>Cliente</span><strong>${escapeHtml(client.nome || 'Consumidor final')}</strong></div><div class="order-detail-meta"><span>Telefone</span><strong>${escapeHtml(client.telefone || 'Não informado')}</strong></div><div class="order-detail-meta"><span>Vendedor</span><strong>${escapeHtml(client.vendedor || 'Não informado')}</strong></div><div class="order-detail-meta"><span>Entrega prevista</span><strong>${dateBR(current.prazoEntrega)}</strong></div></div>
+            ${window.publigrafDocumentProvenance(current)}
             <div class="order-detail-status"><label class="field"><span>Status do pedido</span><select id="orderDetailStatus">${optionList(statusOptions, current.status)}</select></label><span class="status-badge status-${String(current.status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(current.status || '')}</span></div><p id="orderDetailSaveNote" class="order-detail-save-note"></p>
           </section>
           <section class="order-detail-card"><h3 class="order-detail-section-title"><span>02</span>Itens e entrega</h3><div class="order-detail-items">${itemRows}</div></section>
@@ -186,3 +187,4 @@
     window.openOrderDetail(row.dataset.num);
   }, true);
 })();
+

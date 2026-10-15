@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .database import database_connection
+from .database import database_connection, is_postgres
 from .errors import ValidationError
 from .sequences import SequenceService
 from .pricing import square_meter_line_total
@@ -21,6 +21,9 @@ REJECTION_REASONS = {
     "Sem retorno do cliente",
 }
 BUDGET_STATUSES = {"Aguardando aprovação", "Aprovado", "Recusado"}
+PROVENANCE_FIELDS = ("criadoPor", "orcamentoOrigemNumero", "orcamentoOrigemData",
+                     "convertidoPor", "convertidoEm", "pedidoGeradoNumero")
+
 ORDER_STATUSES = {
     "Arte-Final", "Enviar para produção", "Aguardando Liberação de Produção",
     "Produção", "Parcialmente Entregue", "Disponível para Retirada", "Entregue",
@@ -66,7 +69,8 @@ class RecordService:
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
-                "SELECT categoria, numero, dados_json FROM registros WHERE id = ?", (record_id,)
+                "SELECT categoria, numero, dados_json FROM registros WHERE id = ?"
+                + (" FOR UPDATE" if is_postgres(self.database_path) else ""), (record_id,)
             ).fetchone()
             if not has_number:
                 if existing is not None:
@@ -106,13 +110,13 @@ class RecordService:
                 self._apply_square_meter_pricing(connection, data, previous_document)
                 self._apply_partial_delivery_status(data)
                 self._apply_payment_state(data, previous_document)
-                previous_creator = (previous_document or {}).get("criadoPor")
-                if previous_creator:
-                    data["criadoPor"] = previous_creator
-                elif actor:
-                    data["criadoPor"] = {
-                        "id": actor.get("id"), "nome": actor.get("nome"), "login": actor.get("login"),
-                    }
+                # Proveniência é imutável e pertence ao servidor, inclusive quando omitida no formulário.
+                for field in PROVENANCE_FIELDS:
+                    data.pop(field, None)
+                    if previous_document is not None and field in previous_document:
+                        data[field] = previous_document[field]
+                if existing is None and actor:
+                    data["criadoPor"] = {key: actor.get(key) for key in ("id", "nome", "login")}
             must_check_duplicate = existing is None
             if existing is not None:
                 if existing["categoria"] != category:
@@ -165,7 +169,8 @@ class RecordService:
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT dados_json FROM registros WHERE id = ? AND categoria = 'documento'", (record_id,)
+                "SELECT dados_json FROM registros WHERE id = ? AND categoria = 'documento'"
+                + (" FOR UPDATE" if is_postgres(self.database_path) else ""), (record_id,)
             ).fetchone()
             if row is None:
                 raise ValidationError("Pedido não encontrado.")
@@ -205,13 +210,12 @@ class RecordService:
         """Troca o tipo do mesmo registro, sem manter uma cópia do orçamento."""
         if not isinstance(data, dict) or data.get("id") != record_id or data.get("tipo") != "Pedido":
             raise ValidationError("Selecione um orçamento salvo para converter em pedido.")
-        if actor["perfil"] == "producao":
-            raise ValidationError("Acesso não autorizado.")
         self._validate_document_delivery_date(data, is_new=True)
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT numero, dados_json FROM registros WHERE id = ? AND categoria = 'documento'", (record_id,)
+                "SELECT numero, dados_json FROM registros WHERE id = ? AND categoria = 'documento'"
+                + (" FOR UPDATE" if is_postgres(self.database_path) else ""), (record_id,)
             ).fetchone()
             if row is None:
                 raise ValidationError("Orçamento não encontrado.")
@@ -222,8 +226,6 @@ class RecordService:
             if original.get("tipo") != "Orçamento":
                 raise ValidationError("Este orçamento já foi convertido em pedido.")
             creator = original.get("criadoPor") or {}
-            if actor["perfil"] == "vendedor" and creator.get("id") not in {None, actor["id"]}:
-                raise ValidationError("Você só pode converter seus próprios orçamentos.")
 
             number = self.sequences.allocate(connection, "pedido")
             same_number = connection.execute(
@@ -233,14 +235,19 @@ class RecordService:
             if any(self._sequence_type("documento", existing["dados_json"]) == "pedido"
                    for existing in same_number):
                 raise ValidationError("Este número de pedido já está em uso.")
+            timestamp = datetime.now(timezone.utc).isoformat()
             order = dict(data)
+            for field in PROVENANCE_FIELDS:
+                order.pop(field, None)
             order.pop("numero", None)
             order.pop("motivoRecusa", None)
             order.update({
                 "id": record_id, "number": number, "status": "Enviar para produção",
                 "orcamentoOrigemNumero": str(row["numero"]),
                 "orcamentoOrigemData": original.get("data") or "",
-                "criadoPor": creator or {key: actor.get(key) for key in ("id", "nome", "login")},
+                "criadoPor": creator or None,
+                "convertidoPor": {key: actor.get(key) for key in ("id", "nome", "login")},
+                "convertidoEm": timestamp, "pedidoGeradoNumero": number,
             })
             order_client = order.get("cliente")
             order["cliente"] = {**(order_client if isinstance(order_client, dict) else {}),
@@ -248,7 +255,6 @@ class RecordService:
             self._apply_square_meter_pricing(connection, order, original)
             self._apply_partial_delivery_status(order)
             self._apply_payment_state(order, original)
-            timestamp = datetime.now(timezone.utc).isoformat()
             order["atualizadoEm"] = timestamp
             payload = json.dumps(order, ensure_ascii=False)
             connection.execute(
@@ -501,3 +507,4 @@ class RecordService:
         document["valorRestante"] = remaining
         if document.get("status") == "Entregue" and remaining > 0.005:
             raise ValidationError("Não foi possível marcar como material retirado: há pagamento pendente.")
+

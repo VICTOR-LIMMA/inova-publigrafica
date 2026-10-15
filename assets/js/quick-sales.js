@@ -6,7 +6,7 @@
   const today=()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`};
   let currentUser=null;
   async function request(url, options={}){
-    const response=await fetch(url,{headers:{'Content-Type':'application/json'},...options});
+    const response=await fetch(url,{cache:'no-store',headers:{'Content-Type':'application/json'},...options});
     if(!response.ok){let message='Não foi possível concluir a operação.';try{message=(await response.json())?.error?.message||message}catch{}throw Error(message)}
     return response.json();
   }
@@ -19,7 +19,7 @@
     host.innerHTML='<div class="loading-state">Carregando vendas rápidas...</div>';
     try{
       const sales=(await request('/api/vendas-rapidas')).filter(sale=>!sale.cancelado_em);
-      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Valor da venda <b>${money(sale.valor_vendido)}</b></span>${Number(sale.saldo)>0?`<span>Pago <b>${money(sale.valor_pago)}</b></span><span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions"><button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
+      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Valor da venda <b>${money(sale.valor_vendido)}</b></span>${Number(sale.saldo)>0?`<span>Pago <b>${money(sale.valor_pago)}</b></span><span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions"><button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>${!sale.cancelado_em&&Number(sale.saldo)>0&&(currentUser?.perfil!=='vendedor'||(sale.vendedor_id||sale.usuario_id)===currentUser.id)?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
     }catch(error){host.innerHTML=`<div class="empty-state">${escape(error.message)}</div>`}
   }
   function actionPanel(host, content){
@@ -234,3 +234,4 @@
     await renderList(list);
   };
 })();
+

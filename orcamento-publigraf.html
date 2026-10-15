@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="/assets/js/theme.js?v=20261010-1"></script>
+<script src="/assets/js/document-provenance.js?v=20261014-1"></script>
 <script src="/assets/js/record-search.js?v=20261013-1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Inova Digital · Orçamentos</title>
@@ -502,6 +503,14 @@
   @media(max-width:760px){ .catalog-view{grid-template-columns:1fr;} .catalog-form{grid-template-columns:1fr;} }
   .hist-title{ font-size:13.5px; font-weight:600; color:var(--text); }
   .hist-sub{ font-size:12px; color:var(--text-soft); margin-top:2px; }
+  .document-provenance{ overflow-wrap:anywhere; }
+  @media(max-width:600px){
+    .history-item:has(.document-provenance){ display:grid; grid-template-columns:40px minmax(0,1fr) 28px; gap:8px; }
+    .history-item:has(.document-provenance) .hist-main{ grid-column:2; grid-row:1; }
+    .history-item:has(.document-provenance) .history-payment-summary{ grid-column:2; grid-row:2; justify-content:flex-start; }
+    .history-item:has(.document-provenance) .hist-del{ grid-column:3; grid-row:1; }
+  }
+
   .hist-value{
     font-family:var(--font-mono);
     font-weight:600;
@@ -1352,6 +1361,7 @@
                 &nbsp;·&nbsp; ${d.data ? escapeHtml(formatDateBR(d.data)) : ''}
                 ${d.status === 'Recusado' && d.motivoRecusa ? `&nbsp;·&nbsp; ${escapeHtml(d.motivoRecusa)}` : ''}
               </div>
+              ${window.publigrafDocumentProvenance(d, true)}
             </div>
             <div class="history-payment-summary">
               ${historyType === 'Pedido' ? historyPaymentBadges(d) : ''}
@@ -1611,20 +1621,22 @@
     });
   }
 
+  let conversionPending = false;
   document.getElementById('btnDuplicar').addEventListener('click', async ()=>{
-    if(!currentDocId || els.tipo.value !== 'Orçamento') return;
-    const deadline = await askConversionDeadline();
-    if(!deadline) return;
+    if(conversionPending || !currentDocId || els.tipo.value !== 'Orçamento') return;
+    conversionPending = true;
     const button = document.getElementById('btnDuplicar');
     button.disabled = true;
-    const doc = collectDoc();
-    doc.tipo = 'Pedido';
-    doc.motivoRecusa = null;
-    doc.status = 'Enviar para produção';
-    doc.data = todayISO();
-    doc.prazoEntrega = deadline;
     try{
-      const order = await api('/api/documentos/' + encodeURIComponent(currentDocId) + '/converter-pedido', {method:'POST', body:JSON.stringify(doc)});
+      const doc = collectDoc();
+      const deadline = await askConversionDeadline();
+      if(!deadline) return;
+      doc.tipo = 'Pedido';
+      doc.motivoRecusa = null;
+      doc.status = 'Enviar para produção';
+      doc.data = todayISO();
+      doc.prazoEntrega = deadline;
+      const order = await api('/api/documentos/' + encodeURIComponent(doc.id) + '/converter-pedido', {method:'POST', body:JSON.stringify(doc)});
       window.openDocumentPage?.('Pedido');
       loadDoc(order);
       await refreshHistory();
@@ -1633,6 +1645,9 @@
     }catch(error){
       button.disabled = false;
       showToast(error.message || 'Não foi possível converter este orçamento');
+    }finally{
+      conversionPending = false;
+      button.disabled = !currentDocId || els.tipo.value !== 'Orçamento';
     }
   });
 
@@ -1962,7 +1977,7 @@
 <script src="/assets/js/order-control-info.js"></script>
 <script src="/assets/js/vendor-document-lock.js?v=20261001-2"></script>
 <script src="/assets/js/payment-entries.js?v=20260930-2"></script>
-<script src="/assets/js/quick-sales.js?v=20261001-2"></script>
+<script src="/assets/js/quick-sales.js?v=20261014-1"></script>
 <script src="/assets/js/quick-sales-dashboard.js?v=20261005-1"></script>
 <script src="/assets/js/product-autocomplete.js?v=20260928-2"></script>
 <script src="/assets/js/client-autocomplete.js?v=20261001-1"></script>
@@ -1972,7 +1987,7 @@
 <script src="/assets/js/delivery-agenda.js?v=20261013-search"></script>
 <script src="/assets/js/dashboard-deliveries.js?v=20261013-1"></script>
 <script src="/assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="/assets/js/order-detail.js?v=20261002-1"></script>
+<script src="/assets/js/order-detail.js?v=20261014-1"></script>
 <script src="/assets/js/numeric-inputs.js?v=20260930-1"></script>
 <script src="/assets/js/product-import.js?v=20260929-2"></script>
 <script src="/assets/js/notifications.js?v=20261010-1"></script>
