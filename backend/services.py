@@ -105,7 +105,7 @@ class RecordService:
                 self._validate_budget_rejection(data)
                 self._apply_square_meter_pricing(connection, data, previous_document)
                 self._apply_partial_delivery_status(data)
-                self._apply_payment_state(data, previous_document)
+                self._apply_payment_state(data, previous_document, actor)
                 previous_creator = (previous_document or {}).get("criadoPor")
                 if previous_creator:
                     data["criadoPor"] = previous_creator
@@ -247,7 +247,7 @@ class RecordService:
                                 "vendedor": actor["nome"]}
             self._apply_square_meter_pricing(connection, order, original)
             self._apply_partial_delivery_status(order)
-            self._apply_payment_state(order, original)
+            self._apply_payment_state(order, original, actor)
             timestamp = datetime.now(timezone.utc).isoformat()
             order["atualizadoEm"] = timestamp
             payload = json.dumps(order, ensure_ascii=False)
@@ -442,7 +442,7 @@ class RecordService:
 
     @staticmethod
     def _payments(document: dict[str, Any], allow_legacy: bool = False,
-                  previous: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+                  previous: list[dict[str, Any]] | None = None, actor=None) -> list[dict[str, Any]]:
         raw = document.get("pagamentos")
         paid = RecordService._payment_number(document.get("valorPago", 0))
         # Mantém a compatibilidade com documentos antigos, que guardavam apenas
@@ -472,26 +472,34 @@ class RecordService:
                 old = previous[index]
                 if value != old["valor"] or method != old["forma"]:
                     raise ValidationError("Pagamentos já registrados não podem ser alterados.")
-                if old.get("registradoEm"):
-                    item["registradoEm"] = old["registradoEm"]
+                for key in ("registradoEm", "registradoPor"):
+                    if key in old:
+                        item[key] = old[key]
             elif previous is not None:
                 # O relógio do servidor define a data, sem confiar no navegador.
                 item["registradoEm"] = datetime.now(timezone.utc).isoformat()
-            elif payment.get("registradoEm"):
-                item["registradoEm"] = payment["registradoEm"]
+                if actor:
+                    item["registradoPor"] = {"id": actor["id"], "nome": actor["nome"]}
+            else:
+                # Este ramo apenas normaliza o documento já persistido.
+                for key in ("registradoEm", "registradoPor"):
+                    if key in payment:
+                        item[key] = payment[key]
             normalized.append(item)
         if previous and len(normalized) < len(previous):
             raise ValidationError("Pagamentos já registrados não podem ser removidos.")
         return normalized
 
     @staticmethod
-    def _apply_payment_state(document: dict[str, Any], previous: dict[str, Any] | None = None) -> None:
+    def _apply_payment_state(document: dict[str, Any], previous: dict[str, Any] | None = None, actor=None) -> None:
         if str(document.get("tipo", "")) != "Pedido":
             return
         total = RecordService._payment_number(document.get("total", 0))
         legacy_unchanged = previous is not None and document.get("pagamentos") is None and document.get("valorPago") == previous.get("valorPago")
         previous_payments = RecordService._payments(previous, allow_legacy=True) if previous and previous.get("tipo") == "Pedido" else []
-        payments = RecordService._payments(document, allow_legacy=legacy_unchanged, previous=previous_payments)
+        if legacy_unchanged:
+            document["pagamentos"] = previous_payments
+        payments = RecordService._payments(document, allow_legacy=legacy_unchanged, previous=previous_payments, actor=actor)
         paid = sum(payment["valor"] for payment in payments)
         if paid > total:
             raise ValidationError("O valor pago não pode ser maior que o total do pedido.")
@@ -501,3 +509,4 @@ class RecordService:
         document["valorRestante"] = remaining
         if document.get("status") == "Entregue" and remaining > 0.005:
             raise ValidationError("Não foi possível marcar como material retirado: há pagamento pendente.")
+

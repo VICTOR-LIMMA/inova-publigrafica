@@ -60,6 +60,21 @@
       const label = card.querySelector('b')?.textContent.trim();
       const type = label === 'Pedidos' && card.closest('.dashboard-finance-grid')
         ? 'pedidos_recebidos' : mapping[label];
+      if (type === 'recebido' && !card.querySelector('[data-receipts-button]')) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mini-btn dashboard-receipts-button';
+        button.dataset.receiptsButton = '';
+        button.textContent = 'Mais detalhes';
+        button.onclick = event => {
+          event.stopPropagation();
+          const query = new URLSearchParams(dashboardQuery);
+          const status = document.getElementById('dashStatusFilter')?.value;
+          if (status) query.set('status', status); else query.delete('status');
+          window.openReceiptsConference?.(query);
+        };
+        card.append(button);
+      }
       if (!type || card.dataset.dashboardDetail === type) return;
       card.dataset.dashboardDetail = type;
       card.classList.add('dash-card-clickable');
@@ -68,7 +83,7 @@
       card.setAttribute('aria-label', `Ver detalhes de ${label}`);
       card.onclick = () => showDetails(type, label);
       card.onkeydown = event => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (event.target === card && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           showDetails(type, label);
         }
@@ -185,3 +200,4 @@
   document.addEventListener('publigraf:dashboard-data', () => setTimeout(metricCards, 30));
   document.addEventListener('DOMContentLoaded', () => setInterval(metricCards, 500));
 })();
+

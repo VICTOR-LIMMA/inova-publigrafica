@@ -156,6 +156,8 @@ class ApiRoutes:
             if method != 'PUT': raise ApiError(405,'metodo_nao_permitido','Método não permitido para esta rota.')
             if user['perfil'] != 'administrador': raise ApiError(403,'sem_permissao','Acesso não autorizado.')
             return 200,self.dashboard.set_daily_goal(payload)
+        if parts == ['api', 'dashboard', 'recebimentos'] and method == 'GET':
+            return 200, self.dashboard_details.receipts(query, user)
         if parts[1]=='dashboard' and method=='GET' and len(parts)==3 and parts[2]=='detalhes':return 200,self.dashboard_details.list(query,user)
         if parts[1]=='dashboard' and method=='GET' and len(parts)==2:return 200,self.dashboard.data(query,user)
         if parts == ['api', 'agenda-entregas', 'hoje'] and method == 'GET':
@@ -235,4 +237,5 @@ class ApiRoutes:
         if method == "DELETE" and record_id is not None:
             return 200, self.catalog.delete(resource, record_id)
         raise ApiError(405, "metodo_nao_permitido", "Método não permitido para esta rota.")
+
 

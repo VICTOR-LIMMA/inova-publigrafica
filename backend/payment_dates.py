@@ -45,6 +45,8 @@ def document_payments(document):
                 continue
             if amount > 0:
                 result.append({"valor": amount, "forma": payment.get("forma") or "Outro",
+                               "registrado_em": payment.get("registradoEm"),
+                               "responsavel": payment.get("registradoPor"),
                                "data": payment_date(payment.get("registradoEm"), fallback)})
     if not result:
         try:
@@ -59,20 +61,31 @@ def document_payments(document):
 def payment_maps(connection):
     orders, quick = defaultdict(list), defaultdict(list)
     for row in connection.execute(
-        "SELECT pedido_id, valor, forma_pagamento, data_pagamento FROM pagamentos WHERE cancelado_em IS NULL"
+        "SELECT p.*, o.criado_em AS pedido_criado_em FROM pagamentos p "
+        "JOIN pedidos o ON o.id = p.pedido_id WHERE p.cancelado_em IS NULL"
     ):
+        # Backfills antigos copiaram a criação/autoria do pedido. Sem prova de
+        # registro individual, conservamos o valor/data financeira, não a atribuição.
+        ambiguous = (row["criado_em"] == row["pedido_criado_em"]
+                     and row["observacao"] != "Registro de recebimento pelo servidor.")
         orders[row["pedido_id"]].append({"valor": float(row["valor"]),
                                            "forma": row["forma_pagamento"],
+                                           "registrado_em": None if ambiguous else row["criado_em"],
+                                           "responsavel_id": None if ambiguous else row["recebido_por"],
                                            "data": payment_date(row["data_pagamento"])})
     for row in connection.execute(
-        "SELECT venda_rapida_id, valor, forma_pagamento, criado_em FROM vendas_rapidas_pagamentos "
+        "SELECT venda_rapida_id, valor, forma_pagamento, criado_em, recebido_por FROM vendas_rapidas_pagamentos "
         "WHERE cancelado_em IS NULL"
     ):
+        migrated = row["forma_pagamento"] == "Não informado"
         quick[row["venda_rapida_id"]].append({"valor": float(row["valor"]),
                                                "forma": row["forma_pagamento"],
+                                               "registrado_em": None if migrated else row["criado_em"],
+                                               "responsavel_id": None if migrated else row["recebido_por"],
                                                "data": payment_date(row["criado_em"])})
     return orders, quick
 
 
 def in_period(value, start, end):
     return bool(value) and (not start or value >= start) and (not end or value <= end)
+

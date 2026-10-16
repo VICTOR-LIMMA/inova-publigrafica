@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from datetime import date
+from datetime import date, datetime, timezone
 
 from .database import database_connection
 from .errors import ValidationError
-from .payment_dates import document_payments, in_period as payment_in_period, payment_date, payment_maps
+from .payment_dates import document_payments, in_period as payment_in_period, payment_date, payment_maps, local_today, LOCAL_ZONE
 
 
 FINAL_STATUSES = {"Entregue", "Entregue", "Cancelado"}
@@ -64,7 +64,7 @@ class DashboardDetailsService:
             ).fetchall()
             quick_sales = connection.execute(
                 """
-                SELECT id, descricao, valor_vendido, valor_pago, vendedor, cliente_nome, vendedor_id, usuario_id, loja, data_venda
+                SELECT id, descricao, valor_vendido, valor_pago, vendedor, cliente_nome, vendedor_id, usuario_id, loja, data_venda, criado_em
                   FROM vendas_rapidas
                  WHERE cancelado_em IS NULL
                  ORDER BY data_venda DESC, criado_em DESC
@@ -129,7 +129,7 @@ class DashboardDetailsService:
                     and (not vendedor or item["vendedor_id"] == vendedor)
                 )]
             for item in sources:
-                if item["status"] == "Cancelado":
+                if item["status"] == "Cancelado" or item.get("cancelado_em"):
                     continue
                 payments = [payment for payment in item["pagamentos"] if payment_in_period(payment["data"], start, end)]
                 if payments:
@@ -163,6 +163,62 @@ class DashboardDetailsService:
         else:
             items.sort(key=lambda item: (item.get("prazo_entrega") or "9999-12-31", item["data"], str(item.get("numero") or "")))
         return {"tipo": detail_type, "itens": items}
+
+    def receipts(self, query, user):
+        day = str(query.get("dia", [""])[0] or local_today())
+        try:
+            if date.fromisoformat(day).isoformat() != day:
+                raise ValueError()
+        except ValueError as error:
+            raise ValidationError("Data da conferência inválida.") from error
+        detail = self.list({**query, "tipo": ["recebido"], "inicio": [day], "fim": [day]}, user)
+        with database_connection(self.database_path) as connection:
+            names = {row["id"]: row["nome"] for row in connection.execute("SELECT id, nome FROM usuarios")}
+        rows = []
+        store = query.get("loja", [""])[0]
+        seller = query.get("vendedor", [""])[0]
+        for item in detail["itens"]:
+            if item["origem"] == "pedido_estruturado":
+                if (store and item["loja_id"] != store) or (seller and item["vendedor_id"] != seller):
+                    continue
+            if item["origem"] == "venda_rapida":
+                if (store and item["loja"] != store) or (seller and (item["vendedor_id"] or item["criador_id"]) != seller):
+                    continue
+            for payment in item["pagamentos"]:
+                timestamp = None
+                raw = str(payment.get("registrado_em") or "")
+                if len(raw) > 10:
+                    try:
+                        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                        timestamp = (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).astimezone(LOCAL_ZONE)
+                    except ValueError:
+                        pass
+                actor = payment.get("responsavel")
+                actor = actor if isinstance(actor, dict) else {}
+                actor_id = payment.get("responsavel_id") or actor.get("id")
+                rows.append({
+                    "id": item["id"], "origem": item["origem"], "numero": item["numero"],
+                    "cliente": item["cliente"], "descricao": item["descricao"],
+                    "forma": {"dinheiro": "Dinheiro", "cartao_debito": "Cartão de débito",
+                              "cartao_credito": "Cartão de crédito", "transferencia": "Transferência",
+                              "boleto": "Boleto", "link_pagamento": "Link de pagamento", "outro": "Outro"}.get(
+                                  payment.get("forma"), payment.get("forma") or "Forma não informada"),
+                    "valor": payment["valor"],
+                    "data_financeira": day,
+                    "registrado_em": timestamp.isoformat() if timestamp else None,
+                    "horario": timestamp.strftime("%H:%M:%S") if timestamp else None,
+                    "data_registro": timestamp.date().isoformat() if timestamp else None,
+                    "data_divergente": bool(timestamp and timestamp.date().isoformat() != day),
+                    "responsavel_id": actor_id,
+                    "responsavel_nome": names.get(actor_id) or (actor.get("nome") if actor_id else None),
+                })
+        rows.sort(key=lambda row: (row["registrado_em"] is None, row["registrado_em"] or "", row["id"]))
+        methods = {}
+        for row in rows:
+            methods[row["forma"]] = methods.get(row["forma"], 0) + row["valor"]
+        return {"dia": day, "fuso": "America/Sao_Paulo", "itens": rows, "quantidade": len(rows),
+                "total": round(sum(row["valor"] for row in rows), 2),
+                "por_forma": [{"forma": key, "total": round(value, 2)} for key, value in sorted(methods.items())]}
 
     @staticmethod
     def _search_text(value):
@@ -207,7 +263,7 @@ class DashboardDetailsService:
             "descricao": "Pedido registrado", "total": total, "valor_pago": paid,
             "saldo": self._number(row.get("saldo")), "criador_id": row.get("criado_por"),
             "vendedor_id": row.get("vendedor_id"), "loja_id": row.get("loja_id"),
-            "pagamentos": payments,
+            "pagamentos": payments, "cancelado_em": row.get("cancelado_em"),
         }
 
     def _legacy_document(self, row):
@@ -251,3 +307,4 @@ class DashboardDetailsService:
             "loja": row.get("loja") or "", "vendedor_id": row.get("vendedor_id"),
             "pagamentos": payments,
         }
+
