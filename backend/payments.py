@@ -23,7 +23,7 @@ class PaymentService:
    if old_paid+value>float(order['total'])+0.005:raise ValidationError('O pagamento não pode ser maior que o saldo restante.')
    if old_paid>float(recorded)+0.005:
     c.execute('INSERT INTO pagamentos (id,pedido_id,data_pagamento,valor,forma_pagamento,quantidade_parcelas,recebido_por,criado_em) VALUES (?,?,?,?,?,?,?,?)',
-              (str(uuid4()),pedido,payment_date(order['criado_em'],order['data_pedido']),old_paid-float(recorded),order['forma_pagamento'] or 'outro',1,order['criado_por'],order['criado_em']))
+              (str(uuid4()),pedido,payment_date(order['criado_em'],order['data_pedido']),old_paid-float(recorded),order['forma_pagamento'] or 'outro',1,None,''))
    c.execute('INSERT INTO pagamentos VALUES (?,?,?,?,?,?,?,?,?,?,?)',(id,pedido,payment_day,value,form,int(data.get('quantidade_parcelas') or 1),data.get('observacao'),user,now,None,None));self.recalc(c,pedido);self.history(c,pedido,user,'pagamento','valor_pago',None,value,data.get('observacao'),now)
   return self.list(pedido)
  def cancel(self,id,data,user=None):
@@ -41,3 +41,4 @@ class PaymentService:
  def history(self,c,p,u,a,f,old,new,obs,now):c.execute('INSERT INTO historico_pedidos VALUES (?,?,?,?,?,?,?,?,?)',(str(uuid4()),p,u,a,f,str(old) if old is not None else None,str(new) if new is not None else None,obs,now))
  @staticmethod
  def now():return datetime.now(timezone.utc).isoformat()
+

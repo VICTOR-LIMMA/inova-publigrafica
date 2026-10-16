@@ -60,12 +60,12 @@ class OrderService:
     recorded=c.execute('SELECT COALESCE(SUM(valor),0) FROM pagamentos WHERE pedido_id=? AND cancelado_em IS NULL',(id,)).fetchone()[0]
     if float(old['valor_pago']) > float(recorded) + 0.005:
      c.execute('INSERT INTO pagamentos (id,pedido_id,data_pagamento,valor,forma_pagamento,quantidade_parcelas,recebido_por,criado_em) VALUES (?,?,?,?,?,?,?,?)',
-               (str(uuid4()),id,payment_date(old['criado_em'],old['data_pedido']),float(old['valor_pago'])-float(recorded),old['forma_pagamento'] or 'outro',1,old['criado_por'],old['criado_em']))
+               (str(uuid4()),id,payment_date(old['criado_em'],old['data_pedido']),float(old['valor_pago'])-float(recorded),old['forma_pagamento'] or 'outro',1,None,''))
    baseline=float(old['valor_pago']) if not new else 0
    increment=values['valor_pago']-baseline
    if increment>0.005:
-    c.execute('INSERT INTO pagamentos (id,pedido_id,data_pagamento,valor,forma_pagamento,quantidade_parcelas,recebido_por,criado_em) VALUES (?,?,?,?,?,?,?,?)',
-              (str(uuid4()),id,local_today(),increment,values['forma_pagamento'],1,usuario_id,now))
+    c.execute('INSERT INTO pagamentos (id,pedido_id,data_pagamento,valor,forma_pagamento,quantidade_parcelas,recebido_por,criado_em,observacao) VALUES (?,?,?,?,?,?,?,?,?)',
+              (str(uuid4()),id,local_today(),increment,values['forma_pagamento'],1,usuario_id,now,'Registro de recebimento pelo servidor.'))
    c.execute('INSERT INTO pedido_alteracoes VALUES (?,?,?,?,?)',(str(uuid4()),id,'criado' if new else 'editado','Totais recalculados pelo servidor.',now))
    if new:self._history(c,id,usuario_id,'criação do pedido',None,None,values['numero'],'Pedido criado.',now)
    else:
@@ -146,3 +146,4 @@ class OrderService:
   return v,out
  @staticmethod
  def _now(): return datetime.now(timezone.utc).isoformat()
+

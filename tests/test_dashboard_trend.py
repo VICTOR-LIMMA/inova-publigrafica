@@ -73,7 +73,7 @@ class DashboardTrendTestCase(unittest.TestCase):
             self.assertEqual(service.data({"inicio": [day(0)], "fim": [day(0)]}, user)["vendas_por_dia"],
                              [{"data": day(0), "total": 30}])
             quick_result = service.data({"inicio": [day(-1)], "fim": [day(-1)]}, user)
-            self.assertEqual(quick_result["vendas_rapidas"][0]["pagamentos"],
+            self.assertEqual([{k: p[k] for k in ("valor", "forma", "data")} for p in quick_result["vendas_rapidas"][0]["pagamentos"]],
                              [{"valor": 25.0, "forma": "PIX", "data": day(-1)}])
 
             details = DashboardDetailsService(path)
@@ -81,8 +81,9 @@ class DashboardTrendTestCase(unittest.TestCase):
                 result = details.list({"tipo": ["pedidos_recebidos"], "inicio": [when], "fim": [when]}, user)
                 order = next(item for item in result["itens"] if item["id"] == "001")
                 self.assertEqual(order["valor_pago"], value)
-                self.assertEqual(order["pagamentos"], [{"valor": value, "forma": method, "data": when}])
+                self.assertEqual([{k: p[k] for k in ("valor", "forma", "data")} for p in order["pagamentos"]], [{"valor": value, "forma": method, "data": when}])
 
 
 if __name__ == "__main__":
     unittest.main()
+

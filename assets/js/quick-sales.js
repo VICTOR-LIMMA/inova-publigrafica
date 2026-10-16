@@ -65,6 +65,12 @@
     });
   }
   window.confirmQuickSaleCancellation=showCancel;
+  window.openQuickSalePayments=async function(saleId){
+    window.publigrafRouter?.record('vendas-rapidas');
+    await window.showQuickSales();
+    const host=document.getElementById('quickSalesList');
+    if(host) await showPayments(saleId,host);
+  };
   async function showReceive(saleId, host){
     const sales=await request('/api/vendas-rapidas');const sale=sales.find(item=>item.id===saleId);if(!sale)return;
     const panel=actionPanel(host,`<div class="catalog-head"><div><h2>Receber valor restante</h2><p>Saldo atual: <strong>${money(sale.saldo)}</strong></p></div></div><form class="catalog-form" id="quickReceiveForm"><div class="field"><label for="quickReceiveValue">Valor recebido</label><input id="quickReceiveValue" name="valor" type="number" min="0.01" max="${sale.saldo}" step="0.01" value="${sale.saldo}" required></div><div class="field"><label for="quickReceiveMethod">Forma de pagamento</label><select id="quickReceiveMethod" name="forma_pagamento" required>${methodsOptions()}</select></div><div class="field full"><button class="btn btn-primary" type="submit">Registrar pagamento</button></div></form>`);
@@ -234,3 +240,4 @@
     await renderList(list);
   };
 })();
+

@@ -1,0 +1,21 @@
+#receiptsConference { box-sizing:border-box; width:min(1440px,96vw); max-height:94dvh; padding:24px; border:1px solid var(--pg-border); border-radius:18px; background:var(--pg-card,#fff); color:var(--pg-text,#18202e); font:13px/1.5 Poppins,Arial,sans-serif; }
+#receiptsConference::backdrop { background:rgba(10,15,25,.65); }
+#receiptsConference h2 { margin:0; font-size:21px; color:inherit; }
+#receiptsConference p { color:var(--pg-muted,#637083); }
+.receipts-head { position:sticky; top:-24px; z-index:2; background:var(--pg-card,#fff); padding:8px 0; display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.receipts-filters { display:flex; flex-wrap:wrap; gap:12px; margin:18px 0; }
+.receipts-filters label { display:grid; gap:4px; flex:1 1 170px; min-width:0; }
+.receipts-filters input,.receipts-filters select { box-sizing:border-box; width:100%; min-height:42px; padding:8px; border:1px solid var(--pg-border); border-radius:8px; background:var(--pg-card,#fff); color:inherit; font:inherit; }
+.receipts-methods { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.receipts-method { padding:5px 9px; border:1px solid var(--pg-border); border-radius:8px; }
+.receipts-scroll { max-height:49dvh; overflow:auto; border:1px solid var(--pg-border); border-radius:10px; }
+#receiptsConference table { width:100%; min-width:1050px; border-collapse:separate; border-spacing:0; table-layout:fixed; }
+#receiptsConference th { position:sticky; top:0; z-index:1; background:var(--pg-card,#fff); text-align:left; }
+#receiptsConference th,#receiptsConference td { padding:12px 10px; border-bottom:1px solid var(--pg-border); vertical-align:top; overflow-wrap:anywhere; }
+#receiptsConference th:nth-child(4),#receiptsConference th:nth-child(5) { width:16%; }
+#receiptsConference small { display:block; margin-top:5px; color:var(--pg-muted,#637083); }
+#receiptsConference .receipts-date-note { color:var(--pg-text); font-weight:600; }
+#receiptsConference [data-sort] { padding:0; border:0; background:transparent; color:inherit; font:inherit; font-weight:700; cursor:pointer; }
+.receipts-value { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.dashboard-receipts-button { margin-top:10px; }
+@media(max-width:600px) { #receiptsConference { padding:14px; width:98vw; } #receiptsConference h2 { font-size:18px; } .receipts-filters label { flex-basis:140px; } .receipts-scroll { max-height:45dvh; } }
