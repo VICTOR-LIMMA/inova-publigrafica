@@ -76,9 +76,10 @@
     const items = Array.isArray(current.items) ? current.items : [];
     const itemRows = items.length ? items.map((item, index) => {
       const quantity = Number(item.qtd) || 0;
-      const measured = item.unidade === 'metro_quadrado';
+      const linear = item.unidade === 'metro_linear';
+      const measured = item.unidade === 'metro_quadrado' || linear;
       const amount = measured && item.valorTotal != null ? Number(item.valorTotal) : quantity * (Number(item.valor) || 0);
-      const detail = measured
+      const detail = linear ? `${quantity} unidade(s) · Metro linear · faixa ${escapeHtml(item.largura_faixa_cm)} × ${escapeHtml(item.comprimento_cm)} cm · ${money(item.preco_metro_linear)} /m linear` : measured
         ? `${quantity} peça(s) · ${escapeHtml(item.largura_cm)} × ${escapeHtml(item.altura_cm)} cm · ${money(item.preco_m2)} /m²`
         : `${quantity} unidade(s) · ${money(item.valor || 0)} cada`;
       return `<article class="order-detail-item"><div><strong>${escapeHtml(item.desc || 'Item sem descrição')}</strong><small>${detail}</small></div><strong class="order-detail-item-value">${money(amount)}</strong><label><span class="sr-only">Situação de entrega do item ${index + 1}</span><select data-item-delivery="${index}">${optionList(deliveryOptions, item.entregaStatus || 'Pendente')}</select></label></article>`;
@@ -186,3 +187,4 @@
     window.openOrderDetail(row.dataset.num);
   }, true);
 })();
+
