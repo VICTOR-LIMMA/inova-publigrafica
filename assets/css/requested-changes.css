@@ -254,3 +254,8 @@ body:not(.document-budget) #btnDuplicar { display: none; }
 input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+
+/* Campos exclusivos da modalidade linear. */
+.product-linear-field[hidden], .measure-fields .minimum-field[hidden], #itemsBody .measure-toggle[hidden], .order-measures .field[hidden] { display: none !important; }
+.item-measure-row.is-linear .measure-fields { grid-template-columns: repeat(3,minmax(0,1fr)); }

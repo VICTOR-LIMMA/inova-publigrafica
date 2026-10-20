@@ -7,7 +7,7 @@ from typing import Any
 from math import isfinite
 from .database import database_connection
 from .errors import ValidationError
-from .pricing import square_meter_line_total
+from .pricing import square_meter_line_total, linear_meter_line_total, linear_snapshot
 from .quick_sales import PAYMENT_METHODS
 from .payments import FORMS
 from .payment_dates import local_today, payment_date
@@ -108,7 +108,22 @@ class OrderService:
    except: raise ValidationError('Quantidade ou valor unitário inválido.')
    if not isfinite(q) or not isfinite(v) or q<=0 or v<0 or not str(x.get('descricao','')).strip(): raise ValidationError('Itens precisam de descrição e quantidade positiva.')
    unit=str(x.get('unidade','unidade')); w=x.get('largura'); h=x.get('altura'); area=None
-   if unit=='metro_quadrado':
+   if unit=='metro_linear':
+    old = next((dict(entry) for entry in old_items if entry['id']==x.get('id')), None)
+    if old is None and index<len(old_items): old=dict(old_items[index])
+    # O cadastro estruturado já armazena largura/altura em metros.
+    with database_connection(self.path) as connection:
+     width_cm=linear_snapshot(connection,x.get('produto_id'),
+       {**old,'largura_faixa_cm':old['largura']*100} if old and old['largura'] is not None else None)
+    try: h=float(h)
+    except (ValueError,TypeError): raise ValidationError('Informe o comprimento em centímetros.')
+    if not isfinite(h) or h<=0: raise ValidationError('O comprimento deve ser positivo.')
+    measure_unit=str(x.get('medida_unidade') or 'm')
+    if measure_unit=='cm': h/=100
+    elif measure_unit!='m': raise ValidationError('Unidade das medidas inválida.')
+    w=width_cm/100; minimum=None
+    total=linear_meter_line_total(h*100,q,v)
+   elif unit=='metro_quadrado':
     try: w=float(w); h=float(h)
     except: raise ValidationError('Informe largura e altura para metro quadrado.')
     if not isfinite(w) or not isfinite(h) or w<=0 or h<=0: raise ValidationError('Medidas devem ser positivas.')

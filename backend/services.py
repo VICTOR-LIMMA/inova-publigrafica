@@ -13,7 +13,7 @@ from typing import Any
 from .database import database_connection
 from .errors import ValidationError
 from .sequences import SequenceService
-from .pricing import square_meter_line_total
+from .pricing import square_meter_line_total, linear_meter_line_total, linear_snapshot
 from .quick_sales import PAYMENT_METHODS
 
 REJECTION_REASONS = {
@@ -270,7 +270,7 @@ class RecordService:
     def _apply_square_meter_pricing(self, connection, document: dict[str, Any], previous: dict[str, Any] | None = None) -> None:
         items = document.get("items")
         if not isinstance(items, list) or not any(
-            isinstance(item, dict) and item.get("unidade") == "metro_quadrado" for item in items
+            isinstance(item, dict) and item.get("unidade") in {"metro_quadrado", "metro_linear"} for item in items
         ):
             return
 
@@ -288,7 +288,21 @@ class RecordService:
                 raise ValidationError("Quantidade ou valor do item inválido.") from error
             if not math.isfinite(quantity) or not math.isfinite(price) or quantity <= 0 or price < 0:
                 raise ValidationError("Quantidade ou valor do item inválido.")
-            if item.get("unidade") == "metro_quadrado":
+            if item.get("unidade") == "metro_linear":
+                old = next((entry for entry in old_items if isinstance(entry, dict) and entry.get("id") == item.get("id")), None) if item.get("id") else None
+                width = linear_snapshot(connection, item.get("produto_id"), old)
+                try:
+                    length = float(item.get("comprimento_cm"))
+                    rate = float(item.get("preco_metro_linear"))
+                except (TypeError, ValueError) as error:
+                    raise ValidationError("Informe comprimento em cm e preço por metro linear.") from error
+                if not math.isfinite(length) or length <= 0 or not math.isfinite(rate) or rate < 0:
+                    raise ValidationError("Comprimento deve ser positivo e preço não negativo.")
+                item["largura_faixa_cm"] = width
+                item["valorTotal"] = linear_meter_line_total(length, quantity, rate)
+                item["valor"] = item["valorTotal"] / quantity
+                subtotal += item["valorTotal"]
+            elif item.get("unidade") == "metro_quadrado":
                 try:
                     width = float(item.get("largura_cm"))
                     height = float(item.get("altura_cm"))

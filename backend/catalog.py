@@ -16,7 +16,7 @@ from .spreadsheet_import import products_from_xlsx
 
 
 RESOURCES = frozenset({"clientes", "categorias", "produtos"})
-UNITS = frozenset({"unidade", "metro", "metro_quadrado", "centimetro", "pacote", "servico"})
+UNITS = frozenset({"unidade", "metro", "metro_linear", "metro_quadrado", "centimetro", "pacote", "servico"})
 
 
 class CatalogService:
@@ -182,7 +182,16 @@ class CatalogService:
             raise ValidationError("Informe o preço mínimo do item para o produto vendido por m².") from error
         if unit == "metro_quadrado" and (not math.isfinite(minimum) or minimum <= 0):
             raise ValidationError("Informe um preço mínimo do item maior que zero para o produto vendido por m².")
+        width = None
+        if unit == "metro_linear":
+            try:
+                width = float(data.get("largura_faixa_cm"))
+            except (TypeError, ValueError) as error:
+                raise ValidationError("Informe a largura da faixa em centímetros.") from error
+            if not math.isfinite(width) or width <= 0:
+                raise ValidationError("A largura da faixa deve ser maior que zero.")
         return {
+            "largura_faixa_cm": width,
             "categoria_id": category_id, "nome": self._required(data, "nome"), "descricao": self._text(data, "descricao"),
             "unidade_venda": unit, "preco_padrao": price, "preco_minimo": minimum,
             "permite_medida": self._boolean(data.get("permite_medida", False)),
@@ -220,6 +229,7 @@ class CatalogService:
             "nome": product_name,
             "descricao": self._import_text(data, "descricao"),
             "unidade_venda": unit,
+            "largura_faixa_cm": data.get("largura_faixa_cm"),
             "preco_padrao": price,
             "preco_minimo": self._import_price(data.get("preco_minimo", 0)) if unit == "metro_quadrado" else 0,
             "permite_medida": allows_measurement,
@@ -329,7 +339,7 @@ class CatalogService:
     def _import_unit(value: str) -> str:
         normalized = re.sub(r"[^a-z0-9]+", "_", value.lower().translate(str.maketrans("áàãâéêíóôõúç", "aaaaeeiooouc"))).strip("_")
         aliases = {
-            "unidade": "unidade", "un": "unidade", "metro": "metro", "m": "metro",
+            "metro_linear": "metro_linear", "unidade": "unidade", "un": "unidade", "metro": "metro", "m": "metro",
             "metro_quadrado": "metro_quadrado", "m2": "metro_quadrado", "m_2": "metro_quadrado",
             "centimetro": "centimetro", "cm": "centimetro", "pacote": "pacote", "servico": "servico",
         }
@@ -368,3 +378,4 @@ class CatalogService:
     @staticmethod
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
+
