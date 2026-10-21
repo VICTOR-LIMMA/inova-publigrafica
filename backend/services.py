@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .client_credit import used, lock_sql
 from .database import database_connection
 from .errors import ValidationError
 from .sequences import SequenceService
@@ -66,7 +67,7 @@ class RecordService:
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
-                "SELECT categoria, numero, dados_json FROM registros WHERE id = ?", (record_id,)
+                lock_sql(connection, "SELECT categoria, numero, dados_json FROM registros WHERE id = ?"), (record_id,)
             ).fetchone()
             if not has_number:
                 if existing is not None:
@@ -105,6 +106,10 @@ class RecordService:
                 self._validate_budget_rejection(data)
                 self._apply_square_meter_pricing(connection, data, previous_document)
                 self._apply_partial_delivery_status(data)
+                credit=used(connection,'documento',record_id)/100
+                if credit and (data.get('cliente') or {}).get('id') != ((previous_document or {}).get('cliente') or {}).get('id'):
+                    raise ValidationError('Pedido com crédito utilizado não pode trocar de cliente.')
+                data['creditoUtilizado']=credit
                 self._apply_payment_state(data, previous_document, actor)
                 previous_creator = (previous_document or {}).get("criadoPor")
                 if previous_creator:
@@ -165,7 +170,7 @@ class RecordService:
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT dados_json FROM registros WHERE id = ? AND categoria = 'documento'", (record_id,)
+                lock_sql(connection,"SELECT dados_json FROM registros WHERE id = ? AND categoria = 'documento'"), (record_id,)
             ).fetchone()
             if row is None:
                 raise ValidationError("Pedido não encontrado.")
@@ -517,7 +522,11 @@ class RecordService:
         paid = sum(payment["valor"] for payment in payments)
         if paid > total:
             raise ValidationError("O valor pago não pode ser maior que o total do pedido.")
-        remaining = max(0, total - paid)
+        credit = RecordService._payment_number(document.get('creditoUtilizado',0))
+        old_paid = sum(p['valor'] for p in previous_payments)
+        if paid > old_paid and paid + credit > total + 0.005:
+            raise ValidationError('O pagamento excede a pendência após utilização de crédito.')
+        remaining = max(0, total - paid - credit)
         document["pagamentos"] = payments
         document["valorPago"] = paid
         document["valorRestante"] = remaining

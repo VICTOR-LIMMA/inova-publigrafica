@@ -154,7 +154,7 @@ class FinanceService:
             entries.append(self._item(
                 row["id"], "pedido", row["numero"], row["data_pedido"],
                 row["cliente_nome"] or "Consumidor final", "Pedido registrado",
-                row["vendedor_nome"] or "Não informado", row["status"], row["total"], payments,
+                row["vendedor_nome"] or "Não informado", row["status"], row["total"], payments, credit=float(row["credito_utilizado"]),
             ))
             if include_items:
                 entries[-1]['itens'] = structured_items[row['id']]
@@ -181,7 +181,7 @@ class FinanceService:
                 document.get("data"), client.get("nome") or "Consumidor final",
                 ", ".join(description for description in descriptions if description) or "Pedido registrado",
                 client.get("vendedor") or creator.get("nome") or "Não informado",
-                document.get("status") or "Sem status", document.get("total"), payments,
+                document.get("status") or "Sem status", document.get("total"), payments, credit=document.get("creditoUtilizado",0),
             ))
             if include_items:
                 entries[-1]['itens'] = original_items if isinstance(original_items, list) else []
@@ -200,17 +200,17 @@ class FinanceService:
         return entries
 
     @staticmethod
-    def _item(identifier, kind, number, order_date, client, description, seller, status, total, payments):
+    def _item(identifier, kind, number, order_date, client, description, seller, status, total, payments, credit=0):
         gross = _amount(total)
         payments = [{**payment, "forma": _form(payment.get("forma")), "valor": _amount(payment.get("valor"))}
                     for payment in payments if _amount(payment.get("valor")) > 0]
         paid = round(sum(payment["valor"] for payment in payments), 2)
-        balance = max(0, round(gross - paid, 2))
+        balance = max(0, round(gross - paid - _amount(credit), 2))
         state = "quitado" if balance <= 0.005 else "parcial" if paid > 0 else "pendente"
         forms = list(dict.fromkeys(payment["forma"] for payment in payments))
         return {
             "id": identifier, "tipo": kind, "numero": str(number or ""), "data": str(order_date or ""),
             "cliente": str(client), "descricao": str(description), "atendimento": str(seller),
             "status": str(status), "situacao": state, "total": gross, "valor_pago": paid,
-            "saldo": balance, "formas": forms, "pagamentos": payments,
+            "credito_utilizado": _amount(credit), "saldo": balance, "formas": forms, "pagamentos": payments,
         }

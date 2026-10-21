@@ -824,6 +824,7 @@
             <button type="button" class="mini-btn" id="addPaymentBtn">Registrar pagamento</button>
           </div>
           <div id="paymentList" class="payment-list"></div>
+          <div class="totals-row"><span>Crédito do cliente utilizado</span><strong id="fCreditoUtilizado">R$ 0,00</strong></div>
           <div class="totals-row remaining">
             <span class="lbl">Valor restante</span>
             <strong id="fValorRestante">R$ 0,00</strong>
@@ -858,6 +859,8 @@
   <span id="toastMsg">Salvo</span>
 </div>
 
+<link rel="stylesheet" href="/assets/css/client-credit.css?v=20261021-1">
+<script defer src="/assets/js/client-credit.js?v=20261021-1"></script>
 <script src="/assets/js/linear-meter.js?v=20261020-1"></script>
 <script>
 (function(){
@@ -1117,8 +1120,9 @@
     let total = subtotal - dR - (subtotal*dP/100);
     if(total < 0) total = 0;
     els.total.textContent = fmt(total);
-    const pago = Number(els.valorPago.value)||0;
+    const pago = (Number(els.valorPago.value)||0)+(Number(els.valorPago.dataset.credito)||0);
     els.valorRestante.textContent = fmt(Math.max(0,total-pago));
+    document.getElementById('fCreditoUtilizado').textContent=fmt(Number(els.valorPago.dataset.credito)||0);
   }
 
   itemsBody.addEventListener('input', (e)=>{
@@ -1231,7 +1235,7 @@
     els.descReais.value = 0;
     els.descPerc.value = 0;
     els.formaPagamento.value = '';
-    els.valorPago.value = 0;
+    els.valorPago.value = 0; els.valorPago.dataset.credito=0;
     document.getElementById('fPagamentos').value = '[]';
     els.validade.value = '10 dias';
     els.status.value = 'Aguardando aprovação';
@@ -1283,7 +1287,8 @@
       validade: els.validade.value,
       formaPagamento: els.formaPagamento.value,
       valorPago: Number(els.valorPago.value)||0,
-      valorRestante: Math.max(0,total-(Number(els.valorPago.value)||0)),
+      creditoUtilizado: Number(els.valorPago.dataset.credito)||0,
+      valorRestante: Math.max(0,total-(Number(els.valorPago.value)||0)-(Number(els.valorPago.dataset.credito)||0)),
       pagamentos: JSON.parse(document.getElementById('fPagamentos').value || '[]'),
       savedAt: new Date().toISOString(),
     };
@@ -1326,7 +1331,7 @@
     els.descReais.value = doc.descReais || 0;
     els.descPerc.value = doc.descPerc || 0;
     els.formaPagamento.value = doc.formaPagamento || doc.pagamentos?.[0]?.forma || '';
-    els.valorPago.value = doc.valorPago || 0;
+    els.valorPago.value = doc.valorPago || 0; els.valorPago.dataset.credito=doc.creditoUtilizado||0;
     document.getElementById('fPagamentos').value = JSON.stringify(doc.pagamentos || ((Number(doc.valorPago)||0)>0 ? [{valor:Number(doc.valorPago),forma:doc.formaPagamento||'Outro'}] : []));
     els.validade.value = doc.validade || '10 dias';
     items = (doc.items||[]).map(it => newItem(it.desc, it.qtd, it.valor, it.entregaStatus || 'Pendente', it));
@@ -1708,7 +1713,7 @@
         <section class="print-summary"><div><span>Subtotal</span><strong>${fmt(doc.subtotal)}</strong></div>${discount>0.005?`<div><span>Desconto</span><strong>− ${fmt(discount)}</strong></div>`:''}</section>
         <section class="print-total"><strong>TOTAL</strong><b>${fmt(doc.total)}</b></section>
         <div class="print-dash"></div>
-        <section class="print-payments"><h2>PAGAMENTOS</h2>${paymentRows}<div class="print-payment-row"><span>Valor restante</span><strong>${fmt(doc.valorRestante)}</strong></div>${isOrder&&doc.prazoEntrega?`<div class="print-payment-row"><span>Entrega prevista</span><strong>${formatDateBR(doc.prazoEntrega)}</strong></div>`:''}${!isOrder?`<div class="print-payment-row"><span>Validade</span><strong>${escapeHtml(doc.validade||'10 dias')}</strong></div>`:''}</section>
+        <section class="print-payments"><h2>PAGAMENTOS</h2>${paymentRows}${doc.creditoUtilizado?`<div class="print-payment-row"><span>Crédito do cliente</span><strong>${fmt(doc.creditoUtilizado)}</strong></div>`:''}<div class="print-payment-row"><span>Valor restante</span><strong>${fmt(doc.valorRestante)}</strong></div>${isOrder&&doc.prazoEntrega?`<div class="print-payment-row"><span>Entrega prevista</span><strong>${formatDateBR(doc.prazoEntrega)}</strong></div>`:''}${!isOrder?`<div class="print-payment-row"><span>Validade</span><strong>${escapeHtml(doc.validade||'10 dias')}</strong></div>`:''}</section>
         <div class="print-dash"></div>
         <footer class="print-footer"><strong>INOVA-${number}</strong><span>Obrigado pela preferência.</span><small>Este comprovante não substitui nota fiscal.</small></footer>
       </div>`;
@@ -1769,7 +1774,7 @@
     if(resource === 'produtos') catalogState.categories = (await api('/api/categorias?por_pagina=100')).dados;
     catalogView.innerHTML = `
       <div class="catalog-card">
-        <div class="catalog-head"><h2>${record ? 'Editar' : 'Cadastrar'} ${catalogNames[resource].replace('Produtos e serviços','produto ou serviço').replace('Clientes','cliente').replace('Categorias','categoria')}</h2><button class="mini-btn" id="catalogCancel">Limpar</button></div>
+        <div class="catalog-head"><h2>${record ? 'Editar' : 'Cadastrar'} ${catalogNames[resource].replace('Produtos e serviços','produto ou serviço').replace('Clientes','cliente').replace('Categorias','categoria')}</h2>${resource==='clientes'&&record?`<button type="button" class="mini-btn" data-client-balance="${record.id}">Saldo / extrato</button>`:''}<button class="mini-btn" id="catalogCancel">Limpar</button></div>
           <form class="catalog-form" id="catalogForm">${catalogForm(resource)}
             <div class="field full catalog-switches"><label class="catalog-switch"><input name="ativo" type="checkbox" checked><span class="catalog-switch-control" aria-hidden="true"></span><span>Cadastro ativo</span></label></div>
           <div class="field full catalog-submit"><button class="btn btn-primary" type="submit">${record ? 'Salvar alterações' : resource === 'clientes' ? 'Cadastrar cliente' : 'Cadastrar'}</button></div>
@@ -1825,6 +1830,7 @@
     await loadCatalog();
   }
 
+  window.refreshClientBalances=()=>{if(catalogState.resource==='clientes'&&document.getElementById('catalogList'))return loadCatalog()};
   async function loadCatalog(){
     const resource = catalogState.resource;
     const data = await api(`/api/${resource}?busca=${encodeURIComponent(catalogState.search)}&pagina=${catalogState.page}&por_pagina=10`);
@@ -1833,14 +1839,14 @@
     list.innerHTML = data.dados.length ? data.dados.map(item=>{
       const subtitle = resource==='clientes' ? [item.documento,item.telefone,item.whatsapp,item.email].filter(Boolean).join(' · ') : resource==='produtos' ? `${item.categoria_nome} · ${unitLabels[item.unidade_venda]} · ${fmt(item.preco_padrao)}` : (item.descricao || 'Sem descrição');
       const deleteButton = ['produtos','categorias'].includes(resource) ? '<button class="mini-btn danger" data-action="delete">Excluir</button>' : '';
-      return `<div class="catalog-item ${item.ativo ? '' : 'inactive'}" data-id="${item.id}"><div><strong>${escapeHtml(item.nome)}</strong><small>${escapeHtml(subtitle)}${item.ativo ? '' : ' · Inativo'}</small></div><div class="catalog-actions"><button class="mini-btn" data-action="edit">Editar</button>${item.ativo ? '<button class="mini-btn danger" data-action="inactive">Inativar</button>' : ''}${deleteButton}</div></div>`;
+      return `<div class="catalog-item ${item.ativo ? '' : 'inactive'}" data-id="${item.id}"><div><strong>${escapeHtml(item.nome)}</strong><small>${escapeHtml(subtitle)}${resource==='clientes'?` · Saldo: ${item.saldo_cliente.saldo>0?'+':''}${fmt(item.saldo_cliente.saldo)} (${item.saldo_cliente.saldo<0?'pendência':item.saldo_cliente.saldo>0?'crédito':'saldo zerado'})`:''}${item.ativo ? '' : ' · Inativo'}</small></div><div class="catalog-actions">${resource==='clientes'?`<button class="mini-btn" data-client-balance="${item.id}">Saldo / extrato</button>`:''}<button class="mini-btn" data-action="edit">Editar</button>${item.ativo ? '<button class="mini-btn danger" data-action="inactive">Inativar</button>' : ''}${deleteButton}</div></div>`;
     }).join('') : '<div class="history-empty">Nenhum cadastro encontrado.</div>';
     document.getElementById('catalogPage').textContent=`Página ${data.pagina} de ${data.total_paginas}`;
     document.getElementById('catalogPrevious').disabled=data.pagina<=1;
     document.getElementById('catalogNext').disabled=data.pagina>=data.total_paginas;
     list.onclick = async event=>{
       const button=event.target.closest('button'); const row=event.target.closest('.catalog-item');
-      if(!button || !row) return;
+      if(!button || !row || button.dataset.clientBalance) return;
       const item=await api(`/api/${resource}/${encodeURIComponent(row.dataset.id)}`);
       if(button.dataset.action==='edit') return showCatalog(resource,item);
       if(button.dataset.action==='inactive' && confirm(`Inativar ${item.nome}?`)){
@@ -2024,7 +2030,7 @@
 <script src="/assets/js/delivery-agenda.js?v=20261013-search"></script>
 <script src="/assets/js/dashboard-deliveries.js?v=20261013-1"></script>
 <script src="/assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="/assets/js/order-detail.js?v=20261020-1"></script>
+<script src="/assets/js/order-detail.js?v=20261021-1"></script>
 <script src="/assets/js/numeric-inputs.js?v=20260930-1"></script>
 <script src="/assets/js/product-import.js?v=20260929-2"></script>
 <script src="/assets/js/notifications.js?v=20261010-1"></script>

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .client_credit import lock_sql
 from .database import database_connection
 from .errors import ValidationError
 from .spreadsheet_import import products_from_xlsx
@@ -126,9 +127,12 @@ class CatalogService:
     def delete(self, resource: str, record_id: str) -> dict[str, Any]:
         self._resource(resource)
         with database_connection(self.database_path) as connection:
+            if resource=='clientes':
+                connection.execute('BEGIN IMMEDIATE')
+                connection.execute(lock_sql(connection,'SELECT id FROM clientes WHERE id=?'),(record_id,)).fetchone()
             if not self._exists(connection, resource, record_id):
                 raise ValidationError("Registro não encontrado.")
-            if self._is_referenced(connection, resource, record_id):
+            if self._is_referenced(connection, resource, record_id) or (resource=='clientes' and connection.execute('SELECT 1 FROM cliente_creditos WHERE cliente_id=? LIMIT 1',(record_id,)).fetchone()):
                 connection.execute(f"UPDATE {resource} SET ativo = 0, atualizado_em = ? WHERE id = ?", (self._now(), record_id))
                 return {"ok": True, "acao": "inativado"}
             try:
