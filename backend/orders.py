@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 from typing import Any
 from math import isfinite
+from .client_credit import lock_sql, used
 from .database import database_connection
 from .errors import ValidationError
 from .pricing import square_meter_line_total, linear_meter_line_total, linear_snapshot
@@ -43,12 +44,16 @@ class OrderService:
     if allocated is None: raise ValidationError('Não foi possível gerar o número do pedido.')
     values['numero']=f'{allocated["numero"]:06d}'; values['criado_em']=now
    else:
-    old=c.execute('SELECT * FROM pedidos WHERE id=?',(id,)).fetchone()
+    old=c.execute(lock_sql(c,'SELECT * FROM pedidos WHERE id=?'),(id,)).fetchone()
     if not old: raise ValidationError('Pedido não encontrado.')
     if old['status']=='Entregue': raise ValidationError('Pedido entregue não pode ser alterado.')
     if values['valor_pago'] + 0.005 < float(old['valor_pago']):
      raise ValidationError('Pagamentos já registrados não podem ser reduzidos. Use o cancelamento do pagamento.')
     values['numero']=old['numero']; values['criado_em']=None
+   credit=used(c,'pedido',id)/100
+   if credit and values['cliente_id']!=old['cliente_id']: raise ValidationError('Pedido com crédito utilizado não pode trocar de cliente.')
+   if not new and values['valor_pago']>float(old['valor_pago']) and values['valor_pago']+credit>values['total']+0.005: raise ValidationError('O pagamento excede a pendência após utilização de crédito.')
+   values['saldo']=max(0,values['total']-values['valor_pago']-credit)
    values['vendedor_id']=usuario_id if new else old['vendedor_id']
    values['criado_por']=usuario_id if new else old['criado_por']
    values['atualizado_em']=now

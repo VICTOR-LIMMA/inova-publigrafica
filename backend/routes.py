@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .client_credit import ClientCreditService
 from .catalog import CatalogService
 from .orders import OrderService
 from .auth import AuthService
@@ -34,6 +35,7 @@ class ApiRoutes:
         self.records = records
         self.sequences = SequenceService(records.database_path)
         self.catalog = CatalogService(records.database_path)
+        self.client_credit = ClientCreditService(records.database_path)
         self.orders = OrderService(records.database_path)
         self.auth = AuthService(records.database_path)
         self.payments = PaymentService(records.database_path)
@@ -104,6 +106,14 @@ class ApiRoutes:
                     return 200, self.catalog.import_products_xlsx(payload)
                 return 200, self.catalog.import_products(payload)
             raise ApiError(405, "metodo_nao_permitido", "Método não permitido para esta rota.")
+        if len(parts)==4 and parts[1]=='clientes' and parts[3]=='saldo':
+            if method=='GET': return 200,self.client_credit.summary(parts[2])
+            if method=='POST':
+                kind=(payload or {}).get('tipo','adicao')
+                if kind!='uso' and user['perfil']!='administrador':
+                    raise ApiError(403,'sem_permissao','Somente administradores podem adicionar ou ajustar crédito.')
+                try: return 200,self.client_credit.post(parts[2],payload,user)
+                except PermissionError: raise ApiError(403,'sem_permissao','Acesso não autorizado.')
         if parts[1] in {"clientes", "categorias", "produtos"}:
             return self._dispatch_catalog(method, parts, payload, query)
         if parts[1] == "pedidos":
@@ -227,7 +237,11 @@ class ApiRoutes:
         if len(parts) > 3:
             raise ApiError(404, "rota_nao_encontrada", "Rota não encontrada.")
         if method == "GET" and record_id is None:
-            return 200, self.catalog.list(resource, query)
+            result=self.catalog.list(resource, query)
+            if resource=='clientes':
+                balances=self.client_credit.summaries([item['id'] for item in result['dados']])
+                for item in result['dados']:item['saldo_cliente']=balances[item['id']]
+            return 200,result
         if method == "GET" and record_id is not None:
             return 200, self.catalog.get(resource, record_id)
         if method == "POST" and record_id is None:
