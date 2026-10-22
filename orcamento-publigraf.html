@@ -859,6 +859,8 @@
   <span id="toastMsg">Salvo</span>
 </div>
 
+<link rel="stylesheet" href="/assets/css/client-directory.css?v=20261022-1">
+<script defer src="/assets/js/client-directory.js?v=20261022-1"></script>
 <link rel="stylesheet" href="/assets/css/client-credit.css?v=20261021-1">
 <script defer src="/assets/js/client-credit.js?v=20261021-1"></script>
 <script src="/assets/js/linear-meter.js?v=20261020-1"></script>
@@ -1771,6 +1773,7 @@
     catalogState.editing = record;
     catalogView.dataset.resource = resource;
     catalogView.dataset.editing = record ? 'true' : 'false';
+    if(resource === 'clientes') return window.showClientDirectory(catalogView, {api, formHtml:catalogForm('clientes'), toast:showToast}, record);
     if(resource === 'produtos') catalogState.categories = (await api('/api/categorias?por_pagina=100')).dados;
     catalogView.innerHTML = `
       <div class="catalog-card">
@@ -1830,7 +1833,7 @@
     await loadCatalog();
   }
 
-  window.refreshClientBalances=()=>{if(catalogState.resource==='clientes'&&document.getElementById('catalogList'))return loadCatalog()};
+  window.refreshClientBalances=()=>window.refreshClientDirectory?.();
   async function loadCatalog(){
     const resource = catalogState.resource;
     const data = await api(`/api/${resource}?busca=${encodeURIComponent(catalogState.search)}&pagina=${catalogState.page}&por_pagina=10`);
