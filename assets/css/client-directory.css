@@ -47,3 +47,56 @@
 .client-directory.catalog-card:hover{border-color:var(--line);box-shadow:var(--shadow)}
 .client-actions-menu>div,.client-table tr:first-child .client-actions-menu>div{position:fixed;bottom:auto;top:auto;z-index:30}
 
+
+/* Janela de Clientes: cabeçalho/rodapé fixos e apenas o centro rolável. */
+#clientEditor{width:min(860px,calc(100vw - 40px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--line-strong);border-radius:18px;box-shadow:0 24px 70px #0004;overflow:hidden;font-family:var(--font-body);}
+#clientEditor[open]{display:flex;flex-direction:column}
+#clientEditor::backdrop{background:rgba(7,14,28,.55)}
+#clientEditor .client-editor-head{flex:none;display:flex;gap:16px;padding:22px 28px;margin:0;border-bottom:1px solid var(--line);align-items:center}
+#clientEditor .client-editor-head>div{flex:1;min-width:0}
+#clientEditor h2{font:600 25px var(--font-display);margin:0 0 5px}
+#clientEditor .client-editor-head p{margin:0;color:var(--text-soft);font-size:13px;line-height:1.5}
+#clientEditor svg{width:20px;height:20px;flex:none}
+#clientEditor .client-editor-icon{display:grid;place-items:center;width:52px;height:52px;flex:none;border-radius:12px;background:#8066ed20;color:color-mix(in srgb,var(--pg-purple,#8066ed) 65%,var(--ink));border:1px solid #8066ed30}
+#clientEditor .client-editor-icon svg{width:28px;height:28px}
+#clientEditor .client-editor-head button{width:36px;min-height:36px;padding:0;flex:none;font-size:20px}
+#clientEditorForm{display:flex;flex-direction:column;min-height:0;gap:0;overflow:hidden}
+#clientEditor .client-editor-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 28px;scroll-padding:16px}
+#clientEditor .client-editor-section+section{margin-top:22px}
+#clientEditor h3{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;margin:0 0 12px;color:var(--ink)}
+#clientEditor h3 svg{color:color-mix(in srgb,var(--pg-purple,#8066ed) 65%,var(--ink))}
+#clientEditor .client-editor-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px 16px}
+#clientEditor .field{grid-column:span 6;min-width:0}
+#clientEditor [data-client-field=nome]{grid-column:span 7}
+#clientEditor [data-client-field=nome_fantasia]{grid-column:span 5}
+#clientEditor [data-client-field=email],#clientEditor [data-client-field=observacoes]{grid-column:1/-1}
+#clientEditor .field label{font:500 12px/1.4 var(--font-body);text-transform:none;letter-spacing:normal;margin-bottom:6px;color:var(--ink)}
+#clientEditor .field :is(input,select,textarea){min-height:44px;height:44px;width:100%;border:1px solid var(--line-strong);border-radius:9px;background:var(--paper-2);color:var(--ink);font:400 13px var(--font-body);padding:10px 12px}
+#clientEditor .field textarea{min-height:72px;height:72px;resize:vertical;line-height:1.5}
+#clientEditor .field :is(input,select,textarea):focus-visible{outline:2px solid var(--pg-purple,#8066ed);outline-offset:1px;box-shadow:none}
+#clientEditor .client-editor-footer{flex:none;display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:16px 28px;border-top:1px solid var(--line);background:var(--card)}
+#clientEditor .client-form-error{grid-column:1/-1;font-size:12px;line-height:1.4;margin:0;}
+#clientEditor .client-form-error:empty{display:none}
+#clientEditor .client-editor-buttons{display:flex;gap:10px}
+#clientEditor .client-editor-buttons button{height:44px;min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 18px;white-space:nowrap}
+#clientEditor .client-active-switch{position:relative;display:inline-flex;align-items:center;gap:10px;justify-self:start;cursor:pointer;font:500 13px var(--font-body);text-transform:none;letter-spacing:normal;color:var(--ink);margin:0;min-height:32px}
+#clientEditor .client-active-switch input{position:absolute;left:0;width:36px;height:20px;min-height:20px;max-height:20px;margin:0;padding:0;opacity:0;cursor:pointer}
+#clientEditor .client-active-switch span{display:block;position:relative;width:36px;height:20px;flex:none;border-radius:20px;background:var(--text-soft);transition:background .15s}
+#clientEditor .client-active-switch span::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .15s}
+#clientEditor .client-active-switch input:checked+span{background:var(--pg-purple,#8066ed)}
+#clientEditor .client-active-switch input:checked+span::after{transform:translateX(16px)}
+#clientEditor .client-active-switch input:focus-visible+span{outline:2px solid var(--pg-cyan,#168bc5);outline-offset:3px}
+@media(max-width:600px){
+ #clientEditor{width:calc(100vw - 24px);max-height:calc(100dvh - 24px);border-radius:14px}
+ #clientEditor .client-editor-head{padding:16px;gap:10px}
+ #clientEditor .client-editor-icon{width:38px;height:38px;border-radius:9px}
+ #clientEditor .client-editor-icon svg{width:23px;height:23px}
+ #clientEditor h2{font-size:20px}
+ #clientEditor .client-editor-head p{font-size:12px}
+ #clientEditor .client-editor-body{padding:16px}
+ #clientEditor .client-editor-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+ #clientEditor .field{grid-column:1/-1}
+ #clientEditor .client-editor-footer{padding:12px 16px;grid-template-columns:1fr;gap:8px}
+ #clientEditor .client-editor-buttons{width:100%}
+ #clientEditor .client-editor-buttons button{flex:1;padding:0 10px}
+}
