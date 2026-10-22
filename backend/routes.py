@@ -7,6 +7,7 @@ from typing import Any
 
 from .client_credit import ClientCreditService
 from .catalog import CatalogService
+from .client_directory import client_directory
 from .orders import OrderService
 from .auth import AuthService
 from .payments import PaymentService
@@ -237,6 +238,8 @@ class ApiRoutes:
         if len(parts) > 3:
             raise ApiError(404, "rota_nao_encontrada", "Rota não encontrada.")
         if method == "GET" and record_id is None:
+            if resource == "clientes" and self.catalog._query_value(query, "painel") == "1":
+                return 200, client_directory(self.catalog, self.client_credit, query)
             result=self.catalog.list(resource, query)
             if resource=='clientes':
                 balances=self.client_credit.summaries([item['id'] for item in result['dados']])
