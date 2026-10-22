@@ -6,6 +6,10 @@
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const money=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
  const icon=(name)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">${{
+  user:'<circle cx="10" cy="7" r="3"/><path d="M3 21v-3a7 7 0 0 1 14 0v3H3M19 8v8m-4-4h8"/>',
+  identity:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 13h4m-4 3h3m5-3h3m-3 3h3"/>',
+  phone:'<path d="m7 3 3 5-3 2c2 4 3 5 7 7l2-3 5 3c-1 5-4 5-7 3C7 17 3 13 2 7c0-3 2-4 5-4Z"/>',
+  check:'<path d="m4 12 5 5L20 6"/>',
   people:'<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v3"/>',
   debt:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/>',
   credit:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
@@ -86,8 +90,17 @@
  function openForm(record,trigger){
   if(saving)return;editing=record;returnFocus=trigger;
   if(!dialog){dialog=document.createElement('dialog');dialog.id='clientEditor';dialog.className='client-editor';dialog.setAttribute('aria-labelledby','clientEditorTitle');document.body.append(dialog);dialog.addEventListener('cancel',e=>{if(saving)e.preventDefault();});dialog.addEventListener('close',()=>{if(returnFocus?.isConnected)returnFocus.focus();else root?.querySelector('#clientNew')?.focus();});}
-  dialog.innerHTML=`<header><h2 id="clientEditorTitle">${record?'Editar cliente':'Cadastrar cliente'}</h2><button type="button" data-dismiss aria-label="Fechar cadastro">×</button></header><form id="clientEditorForm" class="catalog-form">${services.formHtml}<div class="field full"><label><input name="ativo" type="checkbox" checked> Cadastro ativo</label></div><p class="full client-form-error" role="alert"></p><footer class="full"><button type="button" data-dismiss>Cancelar</button><button type="submit" class="btn btn-primary client-create">Salvar</button></footer></form>`;
-  const form=dialog.querySelector('form');
+  dialog.innerHTML=`<header class="client-editor-head"><span class="client-editor-icon">${icon('user')}</span><div><h2 id="clientEditorTitle">${record?'Editar cliente':'Cadastrar cliente'}</h2><p>${record?'Atualize os dados do cliente.':'Preencha os dados para adicionar um novo cliente.'}</p></div><button type="button" data-dismiss aria-label="Fechar cadastro">×</button></header><form id="clientEditorForm" class="catalog-form"><div class="client-editor-body">${services.formHtml}</div><footer class="client-editor-footer"><p class="client-form-error" role="alert"></p><label class="client-active-switch"><input name="ativo" type="checkbox" role="switch" checked><span aria-hidden="true"></span>Cadastro ativo</label><div class="client-editor-buttons"><button type="button" data-dismiss>Cancelar</button><button type="submit" class="btn btn-primary client-create">${icon('check')}${record?'Salvar alterações':'Salvar cliente'}</button></div></footer></form>`;
+  const form=dialog.querySelector('form'),body=dialog.querySelector('.client-editor-body');
+  // Reorganiza os mesmos campos; nomes, valores ocultos e eventos continuam intactos.
+  for(const [title,symbol,names] of [['Identificação','identity',['nome','nome_fantasia','tipo','documento']],['Contato','phone',['telefone','whatsapp','email']],['Observações','debt',['observacoes']]]){
+   const section=document.createElement('section');section.className='client-editor-section';
+   section.innerHTML=`<h3>${icon(symbol)}${title}</h3><div class="client-editor-grid"></div>`;
+   for(const name of names){const field=form.elements[name].closest('.field');field.dataset.clientField=name;section.lastElementChild.append(field);}
+   body.append(section);
+  }
+  form.elements.tipo.closest('.field').querySelector('label').textContent='Tipo de pessoa';
+  form.elements.observacoes.closest('.field').querySelector('label').classList.add('client-sr-only');
   if(record)Object.entries(record).forEach(([key,value])=>{const input=form.elements.namedItem(key);if(input){if(input.type==='checkbox')input.checked=Boolean(value);else input.value=value??'';}});
   form.elements.nome.required=true;
   form.querySelectorAll('.field').forEach(field=>{const label=field.querySelector('label'),input=field.querySelector('input:not([type=hidden]),select,textarea');if(label&&input){input.id='clientEdit-'+input.name;label.htmlFor=input.id;}});
