@@ -214,6 +214,8 @@
         <div class="catalog-view"><div class="catalog-card"><h2>Pedidos por status</h2><div class="catalog-list">${(root.por_status || []).map(item => `<div class="catalog-item"><strong>${escape(item.status)}</strong><span>${item.total}</span></div>`).join('') || '<div class="dash-empty">Sem pedidos no período.</div>'}</div></div><div class="catalog-card"><h2>Produtos mais vendidos</h2><div class="catalog-list">${(root.produtos_mais_vendidos || []).map(item => `<div class="catalog-item"><strong>${escape(item.descricao)}</strong><span>${item.quantidade}</span></div>`).join('') || '<div class="dash-empty">Sem produtos vendidos no período.</div>'}</div></div></div>`;
         content.querySelector('#dashAddExpense')?.addEventListener('click', openExpenseDialog);
         enableTrendTooltips(content);
+        const crm=document.createElement('section');crm.id='commercialDashboard';crm.className='dash-chart';document.getElementById('dashboardDeliveries').parentElement.append(crm);
+        window.CommercialFollowup?.mountDashboard();
         window.mountDashboardDeliveries?.();
         const editButton = content.querySelector('.daily-goal-edit');
         if (editButton) editButton.onclick = () => {

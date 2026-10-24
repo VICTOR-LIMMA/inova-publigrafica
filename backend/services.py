@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .commercial_followup import stop as stop_followup
 from .client_credit import used, lock_sql
 from .database import database_connection
 from .errors import ValidationError
@@ -158,9 +159,13 @@ class RecordService:
                 """,
                 (record_id, category, str(number), self._client_name(category, data), str(data.get("status", "")), timestamp, payload),
             )
+            if category == 'documento':
+                if existing is None and data.get('tipo') == 'Orçamento':
+                    connection.execute('INSERT INTO comercial_novos VALUES (?) ON CONFLICT DO NOTHING',(record_id,))
+                stop_followup(connection,record_id,data,actor)
         return data
 
-    def update_document_status(self, record_id: str, change: Any) -> dict[str, Any]:
+    def update_document_status(self, record_id: str, change: Any, actor=None) -> dict[str, Any]:
         """Atualiza somente o status oficial de um documento, preservando os demais dados."""
         if (not isinstance(change, dict) or not {"status"} <= set(change) <= {"status", "motivoRecusa"}
                 or not isinstance(change["status"], str)):
@@ -204,6 +209,7 @@ class RecordService:
                 "UPDATE registros SET status = ?, atualizado_em = ?, dados_json = ? WHERE id = ? AND categoria = 'documento'",
                 (document["status"], timestamp, json.dumps(document, ensure_ascii=False), record_id),
             )
+            stop_followup(connection,record_id,document,actor)
         return document
 
     def convert_budget_to_order(self, record_id: str, data: Any, actor: dict[str, Any]) -> dict[str, Any]:
@@ -216,7 +222,7 @@ class RecordService:
         with database_connection(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT numero, dados_json FROM registros WHERE id = ? AND categoria = 'documento'", (record_id,)
+                lock_sql(connection,"SELECT numero, dados_json FROM registros WHERE id = ? AND categoria = 'documento'"), (record_id,)
             ).fetchone()
             if row is None:
                 raise ValidationError("Orçamento não encontrado.")
@@ -261,12 +267,16 @@ class RecordService:
                 "WHERE id = ? AND categoria = 'documento'",
                 (number, self._client_name("documento", order), order["status"], timestamp, payload, record_id),
             )
+            stop_followup(connection,record_id,order,actor)
         return order
 
-    def delete(self, category: str, record_id: str) -> bool:
+    def delete(self, category: str, record_id: str, actor=None) -> bool:
         if not record_id or len(record_id) > 200:
             raise ValidationError("Identificador inválido.")
         with database_connection(self.database_path) as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            connection.execute(lock_sql(connection,'SELECT id FROM registros WHERE id=?'),(record_id,)).fetchone()
+            stop_followup(connection,record_id,{},actor,deleted=True)
             result = connection.execute(
                 "DELETE FROM registros WHERE id = ? AND categoria = ?", (record_id, category)
             )
