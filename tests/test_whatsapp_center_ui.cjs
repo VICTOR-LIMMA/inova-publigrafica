@@ -1,0 +1,56 @@
+const {chromium}=require('playwright'),assert=require('assert/strict'),fs=require('fs');
+const f=JSON.parse(process.env.WA_FIXTURE);assert.equal(new URL(f.base).hostname,'127.0.0.1');
+(async()=>{
+ const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const context=await b.newContext();
+ await context.addCookies([{name:'publigraf_session',value:f.token,url:f.base}]);
+ await context.route('**/*',r=>new URL(r.request().url()).origin===f.base?r.continue():r.abort());
+ const p=await context.newPage(),errors=[],writes=[];p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>{if(r.method()!=='GET')writes.push(r.url())});
+ await p.goto(f.base+'/clientes');await p.locator('#clientRows tr').first().waitFor();
+ const modal=p.locator('#whatsappCenter');const open=async(source,id)=>{await p.evaluate(({source,id})=>WhatsAppCenter.open(source,id),{source,id});await p.locator('#waModel').waitFor({timeout:5000}).catch(async e=>{console.log(await modal.textContent(),errors);throw e});};
+ const close=async()=>{await modal.locator('footer [data-close]').click();};
+ await p.locator(`[data-wa-id="${f.client}"]`).first().click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'free');
+ await p.locator('#waModel').selectOption('budget');await p.waitForFunction(()=>!document.querySelector('#waRecord').disabled);let options=await p.locator('#waRecord option').allTextContents();assert.equal(options.length,2);assert.equal(await p.locator('#waRecord option[value="documento:'+f.other.id+'"]').count(),0);
+ await p.locator('#waRecord').selectOption('documento:'+f.budget.id);await p.waitForFunction(()=>document.querySelector('#waMessage').value.includes('Segue o orçamento'));
+ assert(!(await p.locator('#waMessage').inputValue()).includes('Grátis'));await close();
+ // Read current saved status, never infer ready from a board column.
+ await open('documento',f.order.id);assert.equal(await p.locator('#waModel').inputValue(),'ready');assert(!(await p.locator('#waMessage').inputValue()).includes('R$'));
+ await p.evaluate(()=>{window.waOpened=[];window.open=(...args)=>window.waOpened.push(args)});
+ await p.locator('#waMessage').fill('Olá! Texto editado ✨\nSegunda linha');await p.locator('#waOpen').click();
+ const args=await p.evaluate(()=>waOpened[0]);assert.equal(new URL(args[0]).pathname,'/5571999998888');assert.equal(new URL(args[0]).searchParams.get('text'),'Olá! Texto editado ✨\nSegunda linha');assert.equal(args[2],'noopener,noreferrer');
+ fs.mkdirSync('captures',{recursive:true});
+ for(const width of [1366,390])for(const theme of ['light','dark']){
+  await p.setViewportSize({width,height:768});await p.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+  assert(await modal.evaluate(d=>{const r=d.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&d.scrollWidth<=d.clientWidth}));
+  await modal.screenshot({path:`captures/whatsapp-${width}-${theme}.png`});
+ }
+ await close();await p.setViewportSize({width:1366,height:768});
+ // Phone errors block links. Responses are intercepted in this isolated browser only.
+ for(const phone of ['', '123']){
+  await p.route('**/api/clientes/'+f.client,async route=>{const response=await route.fetch();const data=await response.json();data.whatsapp=phone;data.telefone='';await route.fulfill({json:data})});
+  await open('cliente',f.client);assert(await p.locator('#waOpen').isDisabled());assert((await p.locator('.wa-phone-error').textContent()).includes(phone?'inválido':'não possui'));await close();await p.unroute('**/api/clientes/'+f.client);
+ }
+ // Company supplied by a future real settings adapter; never a hardcoded company.
+ await p.evaluate(()=>window.publigrafWhatsAppCompany=()=> 'Empresa de teste');await open('documento',f.budget.id);assert((await p.locator('#waMessage').inputValue()).endsWith('Empresa de teste'));await close();
+ console.log('Modelos, telefones e responsividade OK');
+ await p.goto(f.base+'/kanban');const card=p.locator(`.production-card[data-key="documento:${f.order.id}"]`);await card.waitFor();
+ await card.locator('[data-wa-source]').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'ready');await close();
+ assert.equal(await p.locator('.production-board').count(),1); // card did not navigate
+ await card.locator('[data-wa-source]').focus();await p.keyboard.press('Enter');await p.locator('#waModel').waitFor();await p.keyboard.press('Escape');
+ assert.equal(await card.locator('[data-wa-source]').evaluate(n=>n===document.activeElement),true);
+ assert.deepEqual(writes,[]);
+ // Todas as entradas compartilham o mesmo modal.
+ for(const [path,id,model] of [['/orcamentos',f.budget.id,'budget'],['/pedidos',f.order.id,'ready'],['/kanban-orcamentos',f.budget.id,'budget']]){
+  await p.goto(f.base+path);const trigger=p.locator('[data-wa-id="'+id+'"]:visible').first();await trigger.waitFor();await trigger.click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),model);await close();
+ }
+ await p.goto(f.base+'/pedidos');await p.locator('.history-item').first().waitFor();await p.evaluate(number=>openOrderDetail(number),f.order.number);
+ await p.locator('.order-detail [data-wa-source]').click();await p.locator('#waModel').waitFor();await close();
+ await p.locator('#orderDetailEdit').click();await p.locator('#btnCopiarWhatsApp').waitFor();await p.locator('#btnCopiarWhatsApp').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'ready');await close();
+ assert.deepEqual(writes,[]);
+ // Movimento intencional exclusivamente no banco temporário, depois da checagem de somente leitura.
+ await p.goto(f.base+'/kanban-orcamentos');const bc=p.locator('.production-card[data-key="documento:'+f.budget.id+'"]');await bc.waitFor();
+ const target=p.locator('[data-production-column="Aprovado"]');
+ await bc.dragTo(target);
+ await p.waitForFunction(id=>document.querySelector('[data-production-column="Aprovado"] .production-card[data-key="documento:'+id+'"]'),f.budget.id);
+ const saved=await p.evaluate(async id=>(await(await fetch('/api/documentos')).json()).find(d=>d.id===id),f.budget.id);assert.equal(saved.status,'Aprovado');
+ assert.deepEqual(errors,[]);await b.close();console.log('UI: Clientes, seleção por ID, leitura atual, telefone, edição, link sem envio, temas, mobile e Kanban OK');
+})().catch(e=>{console.error(e);process.exit(1)});
