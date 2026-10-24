@@ -801,7 +801,7 @@
           </button>
           <button class="btn" id="btnCopiarWhatsApp" type="button" disabled>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
-            Copiar mensagem para WhatsApp
+            Enviar pelo WhatsApp
           </button>
           <button class="btn" id="btnImprimir">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
@@ -860,10 +860,12 @@
 </div>
 
 <link rel="stylesheet" href="/assets/css/client-directory.css?v=20261022-2">
-<script defer src="/assets/js/client-directory.js?v=20261022-2"></script>
+<script defer src="/assets/js/client-directory.js?v=20261024-wa"></script>
 <link rel="stylesheet" href="/assets/css/client-credit.css?v=20261021-1">
-<script defer src="/assets/js/client-credit.js?v=20261021-1"></script>
+<script defer src="/assets/js/client-credit.js?v=20261024-wa"></script>
 <script src="/assets/js/linear-meter.js?v=20261020-1"></script>
+<link rel="stylesheet" href="/assets/css/whatsapp-center.css?v=20261024-1">
+<script src="/assets/js/whatsapp-center.js?v=20261024-1"></script>
 <script>
 (function(){
   const fmt = v => (isFinite(v)?v:0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
@@ -911,6 +913,10 @@
 
   function syncWhatsAppButton(){
     const button = document.getElementById('btnCopiarWhatsApp');
+    button.innerHTML = WhatsAppCenter.icon + '<span>' + (WhatsAppCenter.ready(savedMessageDoc) ? 'Avisar cliente' : 'WhatsApp') + '</span>';
+    button.classList.add('wa-trigger');
+    button.classList.toggle('wa-ready', WhatsAppCenter.ready(savedMessageDoc));
+    button.title = 'Enviar pelo WhatsApp';
     button.disabled = !savedMessageDoc || savedMessageDoc.tipo !== els.tipo.value ||
       savedMessageDoc.id !== currentDocId || !(savedMessageDoc.number || savedMessageDoc.numero);
   }
@@ -1399,6 +1405,7 @@
               ${historyType === 'Pedido' ? historyPaymentBadges(d) : ''}
               <div class="hist-value">${fmt(d.total||0)}</div>
             </div>
+            ${WhatsAppCenter.button('documento',d.id,d.status,d.tipo)}
             <button class="hist-del no-print" title="Excluir" data-num="${escapeHtml(d.number)}" data-id="${escapeHtml(d.id)}">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg>
             </button>
@@ -1529,48 +1536,10 @@
     }catch(error){ showToast(error.message || 'Não foi possível salvar no banco'); return false; }
   }
 
-  function whatsAppLineTotal(item){
-    const measured = Number(item.valorTotal);
-    return ['metro_quadrado','metro_linear'].includes(item.unidade) && item.valorTotal != null && Number.isFinite(measured)
-      ? measured : (Number(item.qtd) || 0) * (Number(item.valor) || 0);
-  }
-
-  function whatsAppItemLines(doc){
-    const items = Array.isArray(doc.items) ? doc.items : [];
-    return items.map((item, index)=>{
-      const quantity = Number(item.qtd) || 0;
-      const description = String(item.desc || `Item ${index+1}`).trim().replace(/\s+/g, ' ');
-      const width = Number(item.largura_cm), height = Number(item.altura_cm);
-      const size = item.unidade === 'metro_linear' ? ` (${linearDescription(item)})` : item.unidade === 'metro_quadrado' && width > 0 && height > 0
-        ? ` (${width.toLocaleString('pt-BR', {maximumFractionDigits:2})} × ${height.toLocaleString('pt-BR', {maximumFractionDigits:2})} cm)` : '';
-      const amount = whatsAppLineTotal(item);
-      const price = Math.round(amount * 100) > 0 ? ` — ${fmt(amount)}` : '';
-      return `📌 ${quantity.toLocaleString('pt-BR', {maximumFractionDigits:2})}x ${description}${size}${price}`;
-    });
-  }
-
+  function whatsAppLineTotal(item){ return WhatsAppCenter.lineTotal(item); }
+  function whatsAppItemLines(doc){ return WhatsAppCenter.itemLines(doc,true,false).split('\n').filter(Boolean); }
   function budgetWhatsAppMessage(doc){
-    const name = String(doc.cliente?.nome || '').trim().replace(/\s+/g, ' ');
-    const items = Array.isArray(doc.items) ? doc.items : [];
-    const itemLines = whatsAppItemLines(doc);
-    const storedSubtotal = Number(doc.subtotal);
-    const subtotal = Number.isFinite(storedSubtotal)
-      ? storedSubtotal : items.reduce((sum, item)=>sum + whatsAppLineTotal(item), 0);
-    const discount = Math.max(0, subtotal - (Number(doc.total) || 0));
-    return [
-      ...(name ? [`*Cliente:* ${name}`, ''] : []),
-      '📄 Segue abaixo orçamento solicitado:',
-      '',
-      ...(itemLines.length ? itemLines : ['Nenhum item informado.']),
-      '',
-      ...(discount > .005 ? [`*Desconto - ${fmt(discount)}*`, ''] : []),
-      `*Total do Orçamento - ${fmt(Number(doc.total) || 0)}*`,
-      '',
-      '*Formas de Pagamento:*💰',
-      '📌 Cartão de Débito',
-      '📌 Cartão de Crédito',
-      '📌 Pix',
-    ].join('\n');
+    return WhatsAppCenter.message('budget',doc,doc.cliente);
   }
 
   function orderWhatsAppMessage(doc){
@@ -1625,17 +1594,10 @@
   document.getElementById('btnCopiarWhatsApp').addEventListener('click', async ()=>{
     if(!savedMessageDoc || savedMessageDoc.tipo !== els.tipo.value || savedMessageDoc.id !== currentDocId) return;
     if(messageFingerprint() !== savedMessageFingerprint){
-      showToast('Salve as alterações antes de copiar a mensagem');
+      showToast('Salve as alterações antes de abrir o WhatsApp');
       return;
     }
-    if(savedMessageDoc.tipo === 'Pedido'){
-      await window.copyOrderWhatsAppMessage(savedMessageDoc);
-      return;
-    }
-    try{
-      if(!await copyWhatsAppMessage(budgetWhatsAppMessage(savedMessageDoc))) throw new Error('Não foi possível copiar. Tente novamente.');
-      showToast('Mensagem copiada! Cole no WhatsApp.');
-    }catch(error){ showToast(error.message || 'Não foi possível copiar. Tente novamente.'); }
+    await WhatsAppCenter.open('documento',savedMessageDoc.id);
   });
 
   async function askConversionDeadline(){
@@ -1947,7 +1909,7 @@
     async function loadOrders(){
       const list=document.getElementById('orderList');
       const data=await api('/api/pedidos?busca='+encodeURIComponent(document.getElementById('orderSearch').value)+'&por_pagina=20');
-      list.innerHTML=data.dados.length?data.dados.map(o=>`<div class="catalog-item"><div><strong>Pedido Nº ${escapeHtml(o.numero)} · ${escapeHtml(o.status)}</strong><small>${escapeHtml(o.cliente_nome||'Consumidor final')} · ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</small></div><div class="catalog-actions"><button class="mini-btn" data-payments="${o.id}">Pagamentos</button><button class="mini-btn" data-print="${o.id}">Imprimir</button><button class="mini-btn" data-copy="${o.id}">Duplicar</button></div></div>`).join(''):'<div class="history-empty">Nenhum pedido vendido.</div>';
+      list.innerHTML=data.dados.length?data.dados.map(o=>`<div class="catalog-item"><div><strong>Pedido Nº ${escapeHtml(o.numero)} · ${escapeHtml(o.status)}</strong><small>${escapeHtml(o.cliente_nome||'Consumidor final')} · ${fmt(o.total)} · Saldo ${fmt(o.saldo)}</small></div><div class="catalog-actions">${WhatsAppCenter.button('pedido',o.id,o.status)}<button class="mini-btn" data-payments="${o.id}">Pagamentos</button><button class="mini-btn" data-print="${o.id}">Imprimir</button><button class="mini-btn" data-copy="${o.id}">Duplicar</button></div></div>`).join(''):'<div class="history-empty">Nenhum pedido vendido.</div>';
       list.onclick=async event=>{
         const button=event.target.closest('button');if(!button)return;
         const id=button.dataset.payments||button.dataset.print||button.dataset.copy;
@@ -2013,7 +1975,7 @@
 <script src="/assets/js/dashboard-filter.js?v=20260928-1"></script>
 <script src="/assets/js/dashboard-status-update.js?v=20260929-1"></script>
 <script src="/assets/js/dashboard-documents.js?v=20261005-2"></script>
-<script src="/assets/js/production-documents.js?v=20261020-1"></script>
+<script src="/assets/js/production-documents.js?v=20261024-wa"></script>
 <script src="/assets/js/page-state.js"></script>
 <script src="/assets/js/users.js"></script>
 <script src="/assets/js/financeiro.js?v=20261011-2"></script>
@@ -2033,7 +1995,7 @@
 <script src="/assets/js/delivery-agenda.js?v=20261013-search"></script>
 <script src="/assets/js/dashboard-deliveries.js?v=20261013-1"></script>
 <script src="/assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="/assets/js/order-detail.js?v=20261021-1"></script>
+<script src="/assets/js/order-detail.js?v=20261024-wa"></script>
 <script src="/assets/js/numeric-inputs.js?v=20260930-1"></script>
 <script src="/assets/js/product-import.js?v=20260929-2"></script>
 <script src="/assets/js/notifications.js?v=20261010-1"></script>

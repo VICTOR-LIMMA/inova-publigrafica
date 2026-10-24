@@ -141,6 +141,7 @@
     columns.filter(status => status !== order.status && allowed(order, status))
       .forEach(status => select.add(new Option(status, status)));
     card.append(select);
+    card.insertAdjacentHTML('beforeend', WhatsAppCenter.button(order.source,order.id,order.status,config.budget?'Orçamento':'Pedido'));
     return card;
   }
 
@@ -163,6 +164,7 @@
         '<h3>Itens do pedido</h3><ul class="production-detail-items">' + (items || '<li>Sem itens.</li>') + '</ul>' +
         '<p><strong>Total: ' + money(detail.total) + '</strong> · Saldo: ' + money(detail.saldo) + '</p>' +
         '<h3>Histórico</h3><ul class="production-detail-history">' + (history || '<li>Sem histórico.</li>') + '</ul>';
+      dialog.insertAdjacentHTML('beforeend',WhatsAppCenter.button('pedido',detail.id,detail.status));
       dialog.showModal();
     } catch (error) { toast(error.message); }
   }
@@ -408,7 +410,7 @@
     });
     board.addEventListener('dragstart', event => {
       const card = event.target.closest('.production-card');
-      if (!card || busy) { event.preventDefault(); return; }
+      if (!card || busy || event.target.closest('[data-wa-source]')) { event.preventDefault(); return; }
       nativeKey = card.dataset.key;
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', nativeKey);

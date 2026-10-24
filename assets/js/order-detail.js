@@ -87,7 +87,7 @@
     view.innerHTML = `<section class="order-detail" aria-label="Detalhes do pedido">
       <header class="order-detail-head">
         <div><p class="order-detail-eyebrow">Acompanhamento do pedido</p><h2>Pedido Nº ${escapeHtml(String(current.number || '').padStart(6, '0'))}</h2><p>Altere o andamento, a entrega de cada item e registre pagamentos sem editar o pedido inteiro.</p></div>
-        <div class="order-detail-actions no-print"><button class="mini-btn" type="button" id="orderDetailBack">Voltar aos pedidos</button><button class="mini-btn" type="button" id="orderDetailEdit">Edição completa</button><button class="mini-btn" type="button" id="orderDetailCopy">Copiar para WhatsApp</button><button class="mini-btn" type="button" id="orderDetailPrint">Imprimir</button></div>
+        <div class="order-detail-actions no-print"><button class="mini-btn" type="button" id="orderDetailBack">Voltar aos pedidos</button><button class="mini-btn" type="button" id="orderDetailEdit">Edição completa</button>${WhatsAppCenter.button('documento',current.id,current.status,current.tipo)}<button class="mini-btn" type="button" id="orderDetailCopy">Copiar para WhatsApp</button><button class="mini-btn" type="button" id="orderDetailPrint">Imprimir</button></div>
       </header>
       <div class="order-detail-grid">
         <div class="order-detail-main">
