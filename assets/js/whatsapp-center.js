@@ -35,18 +35,43 @@
    return `• ${decimal(i.qtd??i.quantidade)}x ${description}${measures?' — '+measures:''}${prices&&Math.round(lineTotal(i)*100)>0?' — '+money(lineTotal(i)):''}`;
   }).join('\n');
  }
- const models={budget:'Enviar orçamento',followup:'Cobrar retorno',progress:'Atualizar andamento',ready:'Pedido pronto',free:'Mensagem livre'};
- const compatible=(model,d)=>model==='free'||(d&&((['budget','followup'].includes(model)&&d.tipo==='Orçamento')||(['progress','ready'].includes(model)&&d.tipo!=='Orçamento'&&(model!=='ready'||ready(d)))));
- function message(model,d,client,company=''){
-  if(!compatible(model,d))throw Error(model==='ready'?'Selecione um pedido disponível para retirada.':'Selecione o orçamento ou pedido.');
-  const first=clean(client?.nome).split(/\s+/)[0];const greeting=`Olá${first?', '+first:''}! Tudo bem?`;
-  if(model==='free')return greeting;
-  const items=itemLines(d,model==='budget')||'Nenhum item informado.';let body;
-  if(model==='budget')body=`Segue o orçamento nº ${number(d)}:\n\n${items}\n\nTotal: ${money(d.total)}\n\nCaso tenha alguma dúvida, estamos à disposição.`;
-  if(model==='followup')body=`Estou entrando em contato para saber se conseguiu analisar o orçamento nº ${number(d)}, referente a:\n\n${items}\n\nFicou alguma dúvida ou podemos ajudar em alguma informação?`;
-  if(model==='progress')body=`Passando para atualizar o andamento do seu pedido nº ${number(d)}, referente a:\n\n${items}\n\nStatus atual: ${clean(d.status)||'Não informado'}\n\nAssim que houver uma nova atualização, avisaremos por aqui.`;
-  if(model==='ready')body=`Seu pedido nº ${number(d)}, referente a:\n\n${items}\n\nestá disponível para retirada.\n\nQualquer dúvida, estamos à disposição.`;
-  return greeting+'\n\n'+body+(clean(company)?'\n\n'+clean(company):'');
+ const models={budget:'Enviar orçamento',followup1:'Cobrar retorno — 1 dia útil',followup3:'Cobrar retorno — 3 dias úteis',followup5:'Cobrar retorno — 5 dias úteis',info:'Informações do pedido',ready:'Pedido pronto',quick:'Mensagem rápida'};
+ const contexts=Object.freeze({budget:Object.freeze(['budget','followup1','followup3','followup5']),order:Object.freeze(['info','ready']),client:Object.freeze(['quick'])});
+ const context=d=>!d?'client':d.tipo==='Orçamento'?'budget':'order';
+ const compatible=(model,d)=>contexts[context(d)].includes(model)&&(model!=='ready'||ready(d));
+ const returns={
+ followup1:'Olá, bom dia 😃\nTudo bem?\n\nPercebi que no nosso último contato não tivemos retorno do orçamento enviado. ⏳\n\nPodemos dar andamento na abertura do pedido ou ficou alguma dúvida sobre o orçamento? 🤔\n\nNo que precisar estamos à disposição! ☺️',
+ followup3:'Olá, bom dia 😊\nTudo bem?\n\nNão conseguimos retorno da última mensagem que enviamos. ⏳\n\nSe preferir, podemos entrar em contato através de ligação. É só nos confirmar se podemos entrar em contato pelo mesmo número do WhatsApp. 📱\n\nFicamos no aguardo! ☺️',
+ followup5:'Oi, bom dia 😊\nTudo bem?\n\nNão tivemos retorno do orçamento enviado. ⏳\nE com isso, gostaríamos de saber se podemos ajudar em algo para dar andamento na abertura do pedido? 🙂\n\nEm caso de desistência do pedido/orçamento, favor informar para seguirmos com o arquivamento da solicitação. ☺️\n\nObrigado pela atenção e, no que precisar, estamos à disposição! 🤝'
+ };
+ const paymentOptions=['Cartão de Débito','Cartão de Crédito','Pix','Dinheiro','Transferência','Boleto','Link de pagamento','Outro'];
+ function publicItems(d,prices,measures=false,omitZero=false){
+  return (d?.items||d?.itens||[]).filter(i=>i&&clean(i.desc||i.descricao||i.nome)&&(!omitZero||Math.round(lineTotal(i)*100)>0)).map(i=>{
+   const w=i.unidade==='metro_linear'?i.largura_faixa_cm:i.largura_cm,h=i.unidade==='metro_linear'?i.comprimento_cm:i.altura_cm;
+   const size=measures&&Number(w)>0&&Number(h)>0?` (${decimal(w)} × ${decimal(h)} cm)`:'';
+   return `📌 ${decimal(i.qtd??i.quantidade)}x ${clean(i.desc||i.descricao||i.nome)}${size}${prices?' — '+money(lineTotal(i)):''}`;
+  }).join('\n');
+ }
+ function greeting(client,emoji){
+  const name=clean(client?.nome),generic=!name||/^(cliente balc[aã]o|consumidor final|cliente sem nome|n[aã]o informado)$/i.test(name);
+  return generic?`Olá, tudo bem? ${emoji}`:`Olá, ${name.split(/\s+/)[0]}! Tudo bem? ${emoji}`;
+ }
+ function message(model,d,client,payments=[]){
+  if(!compatible(model,d))throw Error(model==='ready'?'Este pedido ainda não está disponível para retirada.':'Modelo não permitido neste módulo.');
+  if(returns[model])return returns[model];
+  if(model==='quick')return greeting(client,'😊');
+  if(model==='budget'){
+   const lines=publicItems(d,true,true,true),methods=Array.isArray(payments)?paymentOptions.filter(x=>payments.includes(x)):[];
+   return [clean(client?.nome)?`*Cliente:* ${clean(client.nome)}`:'','📄 Segue abaixo orçamento solicitado:',lines,`*Total do Orçamento - ${money(d.total)}*`,methods.length?'*Formas de Pagamento:*💰\n'+methods.map(m=>'📌 '+m).join('\n'):''].filter(Boolean).join('\n\n');
+  }
+  if(model==='info'){
+   const paid=Number(d.valorPago??d.valor_pago)||0,total=Number(d.total)||0;
+   const pending=Math.max(0,Number(d.valorRestante??d.saldo??(total-paid-(Number(d.creditoUtilizado??d.credito_utilizado)||0)))||0);
+   const items=publicItems(d,true);
+   return [`*Nome:* ${clean(client?.nome)||'Cliente Balcão'}\n*Nº do Pedido:* ${number(d)}`,items?'🛎 *Pedido:*\n'+items:'',`*Valor Total - ${money(total)}*`,`✅ *Pago - ${money(paid)}*\n❌ *Pendente - ${money(pending)}*`].filter(Boolean).join('\n\n');
+  }
+  const items=publicItems(d,false);
+  return ['*Pedido Pronto*',greeting(client,'😁'),`✅ O pedido nº *${number(d)}* está disponível para retirada!`,items?'🛎 *Itens:*\n'+items:'','🕗 Nosso horário de funcionamento é de Segunda a Sábado, das 9h às 18h.'].filter(Boolean).join('\n\n');
  }
  const icon='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20l1.1-4.3A8.5 8.5 0 1 1 20 11.5Z"/><path d="m8 7 2 3-1 1c1 2 2 3 4 4l1-1 3 1c-1 3-4 2-6 1s-6-6-3-9Z"/></svg>';
  function button(source,id,status='',kind='Pedido'){
@@ -58,19 +83,12 @@
   const d=source==='pedido'?await api('/api/pedidos/'+encodeURIComponent(id)):(await api('/api/documentos')).find(d=>String(d.id)===String(id));
   if(!d)throw Error('Registro não encontrado ou indisponível.');return {...d,_source:source};
  }
- async function records(clientId){
-  if(!clientId)return [];
-  const docs=await api('/api/documentos');const result=docs.filter(d=>owner(d)===clientId).map(d=>({...d,_source:'documento'}));
-  let page=1,pages=1;
-  do{const data=await api('/api/pedidos?por_pagina=100&pagina='+page);pages=data.total_paginas;result.push(...data.dados.filter(d=>owner(d)===clientId).map(d=>({...d,_source:'pedido'})));page++;}while(page<=pages);
-  return result;
- }
  let dialog,sequence=0,returnFocus;
  function shell(){
   if(dialog)return;dialog=document.createElement('dialog');dialog.id='whatsappCenter';dialog.setAttribute('aria-labelledby','waTitle');document.body.append(dialog);
   dialog.addEventListener('close',()=>{if(dialog.open)return;sequence++;returnFocus?.isConnected&&returnFocus.focus();});
  }
- async function open(source,id){
+ async function open(source,id,preferred){
   shell();if(dialog.open)return;returnFocus=document.activeElement;const token=++sequence;
   dialog.innerHTML=`<header><h2 id="waTitle">${icon}Enviar pelo WhatsApp</h2><button type="button" data-close aria-label="Fechar">×</button></header><p role="status">Carregando dados…</p>`;
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.showModal();
@@ -79,48 +97,52 @@
    const clientId=source==='cliente'?clean(id):owner(selected);
    const client=clientId?await api('/api/clientes/'+encodeURIComponent(clientId)):(selected.cliente||{nome:selected.cliente_nome});
    if(token!==sequence)return;
-   // Esta versão não possui cadastro de empresa. Um provedor pode ser conectado sem duplicar modelos.
-   const company=typeof root.publigrafWhatsAppCompany==='function'?clean(await root.publigrafWhatsAppCompany()):'';
+   const ctx=context(selected);
+   let tracking=ctx==='budget'?await root.CommercialFollowup.get(id):null;
    if(token!==sequence)return;
-   let model=source==='cliente'?'free':selected.tipo==='Orçamento'?'budget':ready(selected)?'ready':'progress';
-   let candidates=null,change=0;const contact=clean(client.whatsapp||client.telefone);const normalized=phone(contact);
-   dialog.innerHTML=`<header><div><h2 id="waTitle">${icon}Enviar pelo WhatsApp</h2><p>${esc(client.nome||'Cliente sem nome')}<br>${esc(contact||'Telefone não informado')}</p></div><button type="button" data-close aria-label="Fechar">×</button></header><div class="wa-body"><label for="waModel">Modelo de mensagem</label><select id="waModel">${Object.entries(models).map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select><div id="waRecordField" hidden><label for="waRecord">Selecione o orçamento ou pedido</label><select id="waRecord"><option value="">Selecione…</option></select></div><p id="waError" role="alert"></p><label for="waMessage">Mensagem</label><textarea id="waMessage" rows="10"></textarea><small>${company?'Revise a mensagem antes de abrir o WhatsApp.':'Nome da empresa não configurado nesta versão. Você pode acrescentá-lo à mensagem.'}</small><p class="wa-phone-error" role="alert">${esc(normalized.error||'')}</p></div><footer><button type="button" data-close>Cancelar</button><button type="button" id="waOpen" class="wa-ready">${icon}Abrir WhatsApp</button></footer>`;
-   const $=s=>dialog.querySelector(s),select=$('#waModel'),field=$('#waRecordField'),picker=$('#waRecord'),text=$('#waMessage'),send=$('#waOpen'),error=$('#waError');
-   dialog.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>dialog.close());select.value=model;
-   const enable=()=>{send.disabled=!!normalized.error||!text.value.trim()||!compatible(model,selected)||!!error.textContent;};
-   const generate=()=>{text.value=compatible(model,selected)?message(model,selected,client,company):'';enable();};
-   const update=async()=>{
-    const generation=++change;model=select.value;error.textContent='';field.hidden=true;
-    if(compatible(model,selected)){generate();return;}
-    selected=null;text.value='';send.disabled=true;field.hidden=false;picker.disabled=true;picker.replaceChildren(new Option('Carregando…',''));
+   const current=tracking?.acompanhamento;
+   let model=ctx==='client'?'quick':ctx==='budget'?(current?.disponivel?'followup'+[1,3,5][current.etapa]:'budget'):ready(selected)?'ready':'info';
+   if(contexts[ctx].includes(preferred))model=preferred;
+   const contact=clean(client.whatsapp||client.telefone),normalized=phone(contact);
+   let busy=false,key=null;
+   const payments=Array.isArray(selected?.formasPagamento)?selected.formasPagamento:paymentOptions.slice(0,3);
+   dialog.innerHTML=`<header><div><h2 id="waTitle">${icon}Enviar pelo WhatsApp</h2><p>${esc(client.nome||'Cliente sem nome')}<br>${esc(contact||'Telefone não informado')}</p></div><button type="button" data-close aria-label="Fechar">×</button></header><div class="wa-body"><label for="waModel">Modelo de mensagem</label><select id="waModel">${contexts[ctx].map(v=>`<option value="${v}">${models[v]}</option>`).join('')}</select><fieldset id="waPayments" hidden><legend>Formas de pagamento na mensagem</legend>${paymentOptions.map(m=>`<label><input type="checkbox" value="${esc(m)}" ${payments.includes(m)?'checked':''}>${esc(m)}</label>`).join('')}</fieldset><p id="waError" role="alert"></p><label for="waMessage">Mensagem</label><textarea id="waMessage" rows="10"></textarea><small>Revise a mensagem. O envio é confirmado por você no WhatsApp.</small><p class="wa-phone-error" role="alert">${esc(normalized.error||'')}</p><div id="waCommercial"></div></div><footer><button type="button" data-close>Cancelar</button><button type="button" id="waOpen" class="wa-ready">${icon}Abrir WhatsApp</button></footer>`;
+   const $=s=>dialog.querySelector(s),select=$('#waModel'),text=$('#waMessage'),send=$('#waOpen'),error=$('#waError');
+   dialog.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(!busy)dialog.close();});select.value=model;
+   const allowed=()=>{
+    if(!compatible(model,selected))return false;
+    if(!returns[model])return true;
+    const t=tracking?.acompanhamento;return !!(t?.disponivel&&'followup'+[1,3,5][t.etapa]===model);
+   };
+   const enable=()=>{send.disabled=busy||!!normalized.error||!text.value.trim()||!allowed();};
+   const refreshCommercial=()=>{
+    if(!tracking)return;
+    root.CommercialFollowup.renderDetail($('#waCommercial'),tracking,async()=>{tracking=await root.CommercialFollowup.get(id);refreshCommercial();generate();});
+   };
+   const generate=()=>{
+    error.textContent=!allowed()?(returns[model]?'Este retorno não está disponível. Inicie o acompanhamento ou aguarde a etapa atual e sua data prevista.':'Este pedido ainda não está disponível para retirada.'):'';
+    $('#waPayments').hidden=model!=='budget';
+    text.value=compatible(model,selected)?message(model,selected,client,[...dialog.querySelectorAll('#waPayments input:checked')].map(n=>n.value)):'';
+    enable();
+   };
+   select.onchange=()=>{model=select.value;key=null;generate();};text.oninput=enable;
+   $('#waPayments').onchange=generate;
+   send.onclick=async()=>{
+    enable();if(send.disabled)return;
+    root.open('https://wa.me/'+normalized.number+'?text='+encodeURIComponent(text.value),'_blank','noopener,noreferrer');
+    if(ctx!=='budget')return;
+    busy=true;enable();key=key||crypto.randomUUID();
     try{
-     if(!clientId)throw Error('Vincule este registro ao cadastro do cliente para selecionar outro orçamento ou pedido.');
-     if(!candidates)candidates=await records(clientId);
-     if(generation!==change||token!==sequence)return;
-     picker.replaceChildren(new Option('Selecione…',''));
-     candidates.filter(d=>compatible(model,d)).forEach(d=>{
-      const date=clean(d.data||d.data_pedido).slice(0,10).split('-').reverse().join('/');
-      const summary=itemLines(d).replace(/\n/g,' · ').slice(0,100);
-      picker.add(new Option([`${d.tipo||'Pedido'} nº ${number(d)}`,date,d.status,d.tipo==='Orçamento'?money(d.total):'',summary].filter(Boolean).join(' · '),d._source+':'+d.id));
-     });
-     picker.disabled=false;if(picker.options.length===1)error.textContent='Nenhum registro compatível vinculado a este cliente.';
-    }catch(e){if(generation===change&&token===sequence)error.textContent=e.message;}
+     tracking=await root.CommercialFollowup.action(id,{acao:'abrir',modelo:model,chave:key,etapa:tracking?.acompanhamento?.etapa,versao:tracking?.acompanhamento?.versao});
+     key=null;refreshCommercial();error.textContent='WhatsApp aberto para envio. Isso não confirma envio ou entrega.';
+    }catch(e){error.textContent='WhatsApp aberto, mas o registro do acompanhamento falhou: '+e.message;}
+    finally{busy=false;enable();}
    };
-   picker.onchange=async()=>{
-    const generation=++change;selected=null;text.value='';error.textContent='';send.disabled=true;
-    if(!picker.value)return;const [src,...parts]=picker.value.split(':');
-    try{const fresh=await record(src,parts.join(':'));if(generation!==change||token!==sequence)return;
-     if(owner(fresh)!==clientId)throw Error('Este registro não pertence ao cliente selecionado.');
-     if(!compatible(model,fresh))throw Error('O status do registro mudou. Escolha outro registro ou modelo.');
-     selected=fresh;generate();
-    }catch(e){if(generation===change&&token===sequence)error.textContent=e.message;}
-   };
-   select.onchange=update;text.oninput=enable;
-   send.onclick=()=>{enable();if(send.disabled)return;const result=phone(contact);if(result.error)return;root.open('https://wa.me/'+result.number+'?text='+encodeURIComponent(text.value),'_blank','noopener,noreferrer');};
+   refreshCommercial();
    generate();select.focus();
-  }catch(e){if(token===sequence){dialog.querySelector('[role=status]').textContent=e.message;}}
+  }catch(e){if(token===sequence){const note=dialog.querySelector('[role=status]')||dialog.querySelector('#waError');if(note)note.textContent=e.message;}}
  }
- const exported={phone,lineTotal,itemLines,message,ready,compatible,button,open,icon};
+ const exported={phone,lineTotal,itemLines,message,ready,compatible,button,open,icon,contexts,models,publicItems,number};
  root.WhatsAppCenter=exported;if(typeof module!=='undefined')module.exports=exported;
  if(typeof document!=='undefined'){
   document.addEventListener('click',e=>{const b=e.target.closest('[data-wa-source]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(!b.disabled)open(b.dataset.waSource,b.dataset.waId);},true);

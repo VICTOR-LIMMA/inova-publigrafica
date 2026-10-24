@@ -8,10 +8,11 @@ const f=JSON.parse(process.env.WA_FIXTURE);assert.equal(new URL(f.base).hostname
  await p.goto(f.base+'/clientes');await p.locator('#clientRows tr').first().waitFor();
  const modal=p.locator('#whatsappCenter');const open=async(source,id)=>{await p.evaluate(({source,id})=>WhatsAppCenter.open(source,id),{source,id});await p.locator('#waModel').waitFor({timeout:5000}).catch(async e=>{console.log(await modal.textContent(),errors);throw e});};
  const close=async()=>{await modal.locator('footer [data-close]').click();};
- await p.locator(`[data-wa-id="${f.client}"]`).first().click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'free');
- await p.locator('#waModel').selectOption('budget');await p.waitForFunction(()=>!document.querySelector('#waRecord').disabled);let options=await p.locator('#waRecord option').allTextContents();assert.equal(options.length,2);assert.equal(await p.locator('#waRecord option[value="documento:'+f.other.id+'"]').count(),0);
- await p.locator('#waRecord').selectOption('documento:'+f.budget.id);await p.waitForFunction(()=>document.querySelector('#waMessage').value.includes('Segue o orçamento'));
- assert(!(await p.locator('#waMessage').inputValue()).includes('Grátis'));await close();
+ await p.locator(`[data-wa-id="${f.client}"]`).first().click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'quick');
+ assert.equal(await p.locator('#waModel option').count(),1);assert.equal(await p.locator('#waRecord').count(),0);await close();
+ await open('documento',f.budget.id);assert.equal(await p.locator('#waModel option').count(),4);
+ assert(!(await p.locator('#waMessage').inputValue()).includes('Grátis'));
+ await p.locator('#waModel').selectOption('followup1');assert(await p.locator('#waOpen').isDisabled());await close();
  // Read current saved status, never infer ready from a board column.
  await open('documento',f.order.id);assert.equal(await p.locator('#waModel').inputValue(),'ready');assert(!(await p.locator('#waMessage').inputValue()).includes('R$'));
  await p.evaluate(()=>{window.waOpened=[];window.open=(...args)=>window.waOpened.push(args)});
@@ -29,8 +30,6 @@ const f=JSON.parse(process.env.WA_FIXTURE);assert.equal(new URL(f.base).hostname
   await p.route('**/api/clientes/'+f.client,async route=>{const response=await route.fetch();const data=await response.json();data.whatsapp=phone;data.telefone='';await route.fulfill({json:data})});
   await open('cliente',f.client);assert(await p.locator('#waOpen').isDisabled());assert((await p.locator('.wa-phone-error').textContent()).includes(phone?'inválido':'não possui'));await close();await p.unroute('**/api/clientes/'+f.client);
  }
- // Company supplied by a future real settings adapter; never a hardcoded company.
- await p.evaluate(()=>window.publigrafWhatsAppCompany=()=> 'Empresa de teste');await open('documento',f.budget.id);assert((await p.locator('#waMessage').inputValue()).endsWith('Empresa de teste'));await close();
  console.log('Modelos, telefones e responsividade OK');
  await p.goto(f.base+'/kanban');const card=p.locator(`.production-card[data-key="documento:${f.order.id}"]`);await card.waitFor();
  await card.locator('[data-wa-source]').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'ready');await close();
@@ -46,11 +45,42 @@ const f=JSON.parse(process.env.WA_FIXTURE);assert.equal(new URL(f.base).hostname
  await p.locator('.order-detail [data-wa-source]').click();await p.locator('#waModel').waitFor();await close();
  await p.locator('#orderDetailEdit').click();await p.locator('#btnCopiarWhatsApp').waitFor();await p.locator('#btnCopiarWhatsApp').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'ready');await close();
  assert.deepEqual(writes,[]);
+ // Início explícito: abrir não significa enviado, resultado ou alteração financeira.
+ await open('documento',f.budget.id);await p.evaluate(()=>{window.waOpened=[];window.open=(...args)=>window.waOpened.push(args)});
+ await p.locator('#waOpen').click();await p.waitForFunction(()=>document.querySelector('#waError').textContent.includes('Isso não confirma'));
+ let tracking=await p.evaluate(async id=>(await(await fetch('/api/comercial/'+id)).json()),f.budget.id);
+ assert.equal(tracking.acompanhamento.etapa,0);assert.equal(tracking.historico.length,1);await close();
+ await p.goto(f.base+'/dashboard');await p.locator('#commercialDashboard tbody tr').first().waitFor();
+ assert((await p.locator('#commercialDashboard').textContent()).includes('Aguardar'));
+ assert((await p.locator('#commercialDashboard').textContent()).includes('Atrasado'));
+ for(const width of [1366,390])for(const theme of ['light','dark']){
+  await p.setViewportSize({width,height:768});await p.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+  await p.locator('#commercialDashboard').scrollIntoViewIfNeeded();
+  assert(await p.locator('#commercialDashboard').evaluate(d=>d.scrollWidth<=d.clientWidth));
+  await p.locator('#commercialDashboard').screenshot({path:`captures/retornos-${width}-${theme}.png`});
+ }
+ await p.setViewportSize({width:1366,height:768});
+ await p.locator('#commercialDashboard [data-crm-action=reagendar][data-crm-id="'+f.budget.id+'"]').click();
+ await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('observação'));
+ assert.equal(await p.locator('#crmForm textarea').inputValue(),'');await p.locator('#crmForm header [data-close]').click();
+ await p.reload();await p.locator('#commercialDashboard [data-crm-action=abrir][data-crm-id="'+f.budget.id+'"]').click();await p.locator('#commercialEditor').waitFor();
+ assert((await p.locator('#commercialEditor').textContent()).includes('Próximo retorno'));await p.locator('#commercialEditor [data-crm-action=encerrar]').click();
+ await p.locator('#crmForm textarea').fill('Encerramento em teste isolado');await p.locator('#crmForm [type=submit]').click();await p.locator('#crmForm').waitFor({state:'hidden'});
+ await p.waitForFunction(()=>document.querySelector('#commercialEditor').textContent.includes('Encerramento manual'));
+ // Etapa atrasada: resultado obrigatório, campo vazio, mensagem correta e próxima etapa.
+ await p.goto(f.base+'/dashboard');const row=p.locator('#commercialDashboard tr').filter({has:p.locator('[data-crm-id="'+f.late.id+'"]')});
+ await row.locator('[data-crm-action=whatsapp]').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'followup1');await close();
+ await row.locator('[data-crm-action=resultado]').click();assert.equal(await p.locator('#crmForm textarea').inputValue(),'');
+ await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('Selecione o resultado'));
+ await p.locator('#crmForm select').selectOption('Sem retorno');await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('observação'));
+ await p.locator('#crmForm textarea').fill('Contato sem resposta, teste isolado');await p.locator('#crmForm [type=submit]').click();await p.locator('#crmForm').waitFor({state:'hidden'});
+ await p.waitForFunction(id=>[...document.querySelectorAll('#commercialDashboard tr')].find(r=>r.querySelector('[data-crm-id="'+id+'"]'))?.textContent.includes('3 dias úteis'),f.late.id);
+ await row.locator('[data-crm-action=whatsapp]').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'followup3');await close();
  // Movimento intencional exclusivamente no banco temporário, depois da checagem de somente leitura.
  await p.goto(f.base+'/kanban-orcamentos');const bc=p.locator('.production-card[data-key="documento:'+f.budget.id+'"]');await bc.waitFor();
  const target=p.locator('[data-production-column="Aprovado"]');
  await bc.dragTo(target);
  await p.waitForFunction(id=>document.querySelector('[data-production-column="Aprovado"] .production-card[data-key="documento:'+id+'"]'),f.budget.id);
  const saved=await p.evaluate(async id=>(await(await fetch('/api/documentos')).json()).find(d=>d.id===id),f.budget.id);assert.equal(saved.status,'Aprovado');
- assert.deepEqual(errors,[]);await b.close();console.log('UI: Clientes, seleção por ID, leitura atual, telefone, edição, link sem envio, temas, mobile e Kanban OK');
+ assert.deepEqual(errors,[]);await b.close();console.log('UI: Clientes, modelos separados, acompanhamento, leitura atual, telefone, edição, link sem envio, temas, mobile e Kanban OK');
 })().catch(e=>{console.error(e);process.exit(1)});

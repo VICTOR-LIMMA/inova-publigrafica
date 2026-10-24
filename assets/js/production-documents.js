@@ -307,6 +307,7 @@
         column.append(heading, list);
         scroll.append(column);
       });
+      window.CommercialFollowup?.decorateBoard(board);
       scroll.scrollLeft = left;
       syncTopScroll();
       message.textContent = searchTerm ? (matchingOrders.length ? matchingOrders.length + ' de ' + orders.size + ' ' + plural + ' encontrados' : 'Nenhum ' + noun.toLowerCase() + ' encontrado com esse nome ou número.') : orders.size + (orders.size === 1 ? ' ' + noun.toLowerCase() : ' ' + plural) + ' no quadro';

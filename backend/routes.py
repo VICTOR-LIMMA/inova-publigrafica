@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .commercial_followup import CommercialFollowupService
 from .client_credit import ClientCreditService
 from .catalog import CatalogService
 from .client_directory import client_directory
@@ -73,6 +74,12 @@ class ApiRoutes:
                 return 200,user
         user=self.auth.current(token)
         if not user: raise ApiError(401,'nao_autenticado','Acesso não autorizado.')
+        if parts[1]=='comercial':
+            service=CommercialFollowupService(self.records.database_path)
+            if method=='GET' and len(parts)==2: return 200,service.listing()
+            if method=='GET' and len(parts)==3: return 200,service.get(parts[2])
+            if method=='POST' and len(parts)==3: return 200,service.mutate(parts[2],payload,user)
+            raise ApiError(405,'metodo_nao_permitido','Método não permitido.')
         if parts == ['api', 'notificacoes'] and method == 'GET':
             return 200, order_snapshot(self.records.database_path)
         if parts == ['api', 'atendentes'] and method == 'GET': return 200, self.auth.list_attendants()
@@ -180,12 +187,12 @@ class ApiRoutes:
             credentials = payload or {}
             if not self.auth.authorize_administrator(credentials.get("login"), credentials.get("senha")):
                 raise ApiError(403, "autorizacao_negada", "Credenciais de administrador inválidas.")
-            self.records.delete("documento", parts[2])
+            self.records.delete("documento", parts[2], user)
             return 200, {"ok": True}
         if parts[1] == "documentos" and method == "POST" and len(parts) == 4 and parts[3] == "converter-pedido":
             return 200, self.records.convert_budget_to_order(parts[2], payload, user)
         if parts[1] == "documentos" and method == "POST" and len(parts) == 4 and parts[3] == "status":
-            return 200, self.records.update_document_status(parts[2], payload)
+            return 200, self.records.update_document_status(parts[2], payload, user)
 
         category = self.COLLECTIONS.get(parts[1])
         if category is None:
@@ -201,7 +208,7 @@ class ApiRoutes:
         if method == "DELETE" and record_id is not None:
             if user["perfil"] != "administrador":
                 raise ApiError(403, "sem_permissao", "Acesso não autorizado.")
-            self.records.delete(category, record_id)
+            self.records.delete(category, record_id, user)
             return 200, {"ok": True}
 
         raise ApiError(405, "metodo_nao_permitido", "Método não permitido para esta rota.")

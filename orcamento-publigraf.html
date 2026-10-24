@@ -865,7 +865,9 @@
 <script defer src="/assets/js/client-credit.js?v=20261024-wa"></script>
 <script src="/assets/js/linear-meter.js?v=20261020-1"></script>
 <link rel="stylesheet" href="/assets/css/whatsapp-center.css?v=20261024-1">
-<script src="/assets/js/whatsapp-center.js?v=20261024-1"></script>
+<link rel="stylesheet" href="/assets/css/commercial-followup.css?v=20261024-2">
+<script src="/assets/js/commercial-followup.js?v=20261024-2"></script>
+<script src="/assets/js/whatsapp-center.js?v=20261024-2"></script>
 <script>
 (function(){
   const fmt = v => (isFinite(v)?v:0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
@@ -917,6 +919,7 @@
     button.classList.add('wa-trigger');
     button.classList.toggle('wa-ready', WhatsAppCenter.ready(savedMessageDoc));
     button.title = 'Enviar pelo WhatsApp';
+    window.CommercialFollowup?.mountEditor(savedMessageDoc?.id===currentDocId?savedMessageDoc:null);
     button.disabled = !savedMessageDoc || savedMessageDoc.tipo !== els.tipo.value ||
       savedMessageDoc.id !== currentDocId || !(savedMessageDoc.number || savedMessageDoc.numero);
   }
@@ -1542,27 +1545,7 @@
     return WhatsAppCenter.message('budget',doc,doc.cliente);
   }
 
-  function orderWhatsAppMessage(doc){
-    const name = String(doc.cliente?.nome || '').trim().replace(/\s+/g, ' ') || 'Cliente não informado';
-    const number = String(doc.number || doc.numero).padStart(6, '0');
-    const total = Number(doc.total) || 0;
-    const paid = Number(doc.valorPago) || 0;
-    const remaining = Math.max(0, doc.valorRestante != null && Number.isFinite(Number(doc.valorRestante))
-      ? Number(doc.valorRestante) : total - paid);
-    const itemLines = whatsAppItemLines(doc);
-    return [
-      `*Nome:* ${name}`,
-      `*Nº do Pedido:* ${number}`,
-      '',
-      '🛎 *Pedido:*',
-      ...(itemLines.length ? itemLines : ['Nenhum item informado.']),
-      '',
-      `*Valor Total - ${fmt(total)}*`,
-      '',
-      `✅ *Pago - ${fmt(paid)}*`,
-      `❌ *Pendente - ${fmt(remaining)}*`,
-    ].join('\n');
-  }
+  function orderWhatsAppMessage(doc){return WhatsAppCenter.message('info',doc,doc.cliente);}
 
   async function copyWhatsAppMessage(text){
     if(navigator.clipboard?.writeText){
@@ -1967,7 +1950,7 @@
 })();
 </script>
 
-<script src="/assets/js/requested-dashboard.js?v=20261013-1"></script>
+<script src="/assets/js/requested-dashboard.js?v=20261024-crm"></script>
 <script src="/assets/js/frontend-routes.js?v=20261011-budget-kanban"></script>
 <script src="/assets/js/app.js?v=20261013-menu"></script>
 <script src="/assets/js/navigation.js?v=20261020-1"></script>
@@ -1975,7 +1958,7 @@
 <script src="/assets/js/dashboard-filter.js?v=20260928-1"></script>
 <script src="/assets/js/dashboard-status-update.js?v=20260929-1"></script>
 <script src="/assets/js/dashboard-documents.js?v=20261005-2"></script>
-<script src="/assets/js/production-documents.js?v=20261024-wa"></script>
+<script src="/assets/js/production-documents.js?v=20261024-crm"></script>
 <script src="/assets/js/page-state.js"></script>
 <script src="/assets/js/users.js"></script>
 <script src="/assets/js/financeiro.js?v=20261011-2"></script>
