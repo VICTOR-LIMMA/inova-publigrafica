@@ -16,8 +16,8 @@ const f=JSON.parse(process.env.WA_FIXTURE);assert.equal(new URL(f.base).hostname
  // Read current saved status, never infer ready from a board column.
  await open('documento',f.order.id);assert.equal(await p.locator('#waModel').inputValue(),'ready');assert(!(await p.locator('#waMessage').inputValue()).includes('R$'));
  await p.evaluate(()=>{window.waOpened=[];window.open=(...args)=>window.waOpened.push(args)});
- await p.locator('#waMessage').fill('Olá! Texto editado ✨\nSegunda linha');await p.locator('#waOpen').click();
- const args=await p.evaluate(()=>waOpened[0]);assert.equal(new URL(args[0]).pathname,'/5571999998888');assert.equal(new URL(args[0]).searchParams.get('text'),'Olá! Texto editado ✨\nSegunda linha');assert.equal(args[2],'noopener,noreferrer');
+ await p.locator('#waMessage').fill('*Pedido Pronto*\n\nOlá, Igor! Tudo bem? 😁\n\n✅ O pedido nº *000038* está disponível para retirada!\n\n🛎 *Itens:*\n📌 1x Panfletos Personalizados - Tam.: 10x14 cm - Couchê 90g - 4x0 Cores\n\n🕗 Nosso horário de funcionamento é de Segunda a Sábado, das 9h às 18h.');await p.locator('#waOpen').click();
+ const args=await p.evaluate(()=>waOpened[0]);assert.equal(new URL(args[0]).pathname,'/5571999998888');assert.equal(new URL(args[0]).searchParams.get('text'),'*Pedido Pronto*\n\nOlá, Igor! Tudo bem? 😁\n\n✅ O pedido nº *000038* está disponível para retirada!\n\n🛎 *Itens:*\n📌 1x Panfletos Personalizados - Tam.: 10x14 cm - Couchê 90g - 4x0 Cores\n\n🕗 Nosso horário de funcionamento é de Segunda a Sábado, das 9h às 18h.');assert.equal(args[2],'noopener,noreferrer');
  fs.mkdirSync('captures',{recursive:true});
  for(const width of [1366,390])for(const theme of ['light','dark']){
   await p.setViewportSize({width,height:768});await p.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
@@ -64,7 +64,7 @@ const f=JSON.parse(process.env.WA_FIXTURE);assert.equal(new URL(f.base).hostname
  await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('observação'));
  assert.equal(await p.locator('#crmForm textarea').inputValue(),'');await p.locator('#crmForm header [data-close]').click();
  await p.reload();await p.locator('#commercialDashboard [data-crm-action=abrir][data-crm-id="'+f.budget.id+'"]').click();await p.locator('#commercialEditor').waitFor();
- assert((await p.locator('#commercialEditor').textContent()).includes('Próximo retorno'));await p.locator('#commercialEditor [data-crm-action=encerrar]').click();
+ await p.waitForFunction(()=>document.querySelector('#commercialEditor')?.textContent.includes('Próximo retorno'));await p.locator('#commercialEditor [data-crm-action=encerrar]').click();
  await p.locator('#crmForm textarea').fill('Encerramento em teste isolado');await p.locator('#crmForm [type=submit]').click();await p.locator('#crmForm').waitFor({state:'hidden'});
  await p.waitForFunction(()=>document.querySelector('#commercialEditor').textContent.includes('Encerramento manual'));
  // Etapa atrasada: resultado obrigatório, campo vazio, mensagem correta e próxima etapa.

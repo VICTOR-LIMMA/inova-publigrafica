@@ -37,3 +37,33 @@ for(const model of Object.keys(wa.models)){
 assert(!wa.message('budget',budget,c,null).includes('null'));
 assert.equal(decodeURIComponent(encodeURIComponent(ready)),ready);
 console.log('OK: 7 modelos separados, textos, medidas, valores, número literal, telefones e conteúdo público.');
+
+// O texto do modal deve atravessar o link sem nenhuma transformação prévia.
+const edited=`*Pedido Pronto*
+
+Olá, Igor! Tudo bem? 😁
+
+✅ O pedido nº *000038* está disponível para retirada!
+
+🛎 *Itens:*
+📌 1x Panfletos Personalizados - Tam.: 10x14 cm - Couchê 90g - 4x0 Cores
+
+🕗 Nosso horário de funcionamento é de Segunda a Sábado, das 9h às 18h.`;
+let calls=[];const originalOpen=globalThis.open;globalThis.open=(...args)=>calls.push(args);
+try{
+ wa.abrirWhatsApp('(71) 99999-8888',edited);
+ const [link,target,features]=calls[0],url=new URL(link);
+ assert.equal(url.pathname,'/5571999998888');assert.equal(url.searchParams.get('text'),edited);
+ assert.equal(target,'_blank');assert.equal(features,'noopener,noreferrer');
+ assert(link.includes('%F0%9F'));assert(!link.includes('%EF%BF%BD'));assert(!link.includes('%25F0'));
+ for(const emoji of ['😁','✅','🛎','📌','🕗'])assert(url.searchParams.get('text').includes(emoji));
+ console.log(edited);console.log(link);console.log(url.searchParams.get('text'));console.log(url.searchParams.get('text')===edited);
+ for(const text of ['100% + & # ? = / %F0%9F 😁\nSegunda linha','é 👨‍👩‍👧‍👦 👍🏽 🇧🇷',...['budget','followup1','followup3','followup5'].map(m=>wa.message(m,budget,c)),wa.message('info',order,c),ready,wa.message('quick',null,c)]){
+  wa.abrirWhatsApp('5571999998888',text);assert.equal(new URL(calls.at(-1)[0]).searchParams.get('text'),text);
+ }
+ const count=calls.length;assert.throws(()=>wa.abrirWhatsApp('123',edited));assert.equal(calls.length,count);
+ const oldError=console.error;console.error=()=>{};
+ try{for(const bad of ['Texto �','Texto \uD83D'])assert.throws(()=>wa.abrirWhatsApp('5571999998888',bad));}finally{console.error=oldError;}
+ assert.equal(calls.length,count);
+}finally{globalThis.open=originalOpen;}
+console.log('URLSearchParams: texto obrigatório, emojis, acentos, quebras, asteriscos e sete modelos preservados.');
