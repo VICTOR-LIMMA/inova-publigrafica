@@ -20,6 +20,20 @@
    return {error:'O número de WhatsApp deste cliente parece inválido. Verifique o cadastro.'};
   return {number:n};
  }
+ // Único ponto de criação do link: recebe o texto atual do modal sem reconstruí-lo.
+ function abrirWhatsApp(telefone,mensagem){
+  const normalized=phone(telefone);
+  if(!normalized.number)throw Error(normalized.error||'Telefone inválido');
+  const mensagemOriginal=String(mensagem);
+  const url=new URL('https://wa.me/'+normalized.number);
+  url.searchParams.set('text',mensagemOriginal);
+  const mensagemRecuperada=url.searchParams.get('text');
+  if(mensagemRecuperada!==mensagemOriginal||/%EF%BF%BD/i.test(url.toString())){
+   console.error('A mensagem foi corrompida durante a criação da URL',{mensagemOriginal,mensagemRecuperada,url:url.toString()});
+   throw Error('Não foi possível preparar a mensagem do WhatsApp.');
+  }
+  root.open(url.toString(),'_blank','noopener,noreferrer');
+ }
  // Mesma regra de valor da cópia existente: medidas usam o subtotal salvo.
  function lineTotal(i){
   if(i.valor_total!=null)return Number(i.valor_total)||0;
@@ -129,7 +143,7 @@
    $('#waPayments').onchange=generate;
    send.onclick=async()=>{
     enable();if(send.disabled)return;
-    root.open('https://wa.me/'+normalized.number+'?text='+encodeURIComponent(text.value),'_blank','noopener,noreferrer');
+    try{abrirWhatsApp(contact,text.value);}catch(e){error.textContent=e.message;return;}
     if(ctx!=='budget')return;
     busy=true;enable();key=key||crypto.randomUUID();
     try{
@@ -142,7 +156,7 @@
    generate();select.focus();
   }catch(e){if(token===sequence){const note=dialog.querySelector('[role=status]')||dialog.querySelector('#waError');if(note)note.textContent=e.message;}}
  }
- const exported={phone,lineTotal,itemLines,message,ready,compatible,button,open,icon,contexts,models,publicItems,number};
+ const exported={abrirWhatsApp,phone,lineTotal,itemLines,message,ready,compatible,button,open,icon,contexts,models,publicItems,number};
  root.WhatsAppCenter=exported;if(typeof module!=='undefined')module.exports=exported;
  if(typeof document!=='undefined'){
   document.addEventListener('click',e=>{const b=e.target.closest('[data-wa-source]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(!b.disabled)open(b.dataset.waSource,b.dataset.waId);},true);
