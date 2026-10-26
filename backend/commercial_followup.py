@@ -76,7 +76,7 @@ class CommercialFollowupService:
         client=doc.get('cliente') or {}
         linked=c.execute('SELECT nome,whatsapp,telefone FROM clientes WHERE id=?',(client.get('id'),)).fetchone() if client.get('id') else None
         contact=dict(linked) if linked else client
-        last=c.execute("SELECT criado_em FROM comercial_eventos WHERE documento_id=? AND (acao='Resultado registrado' OR acao='Orçamento aberto para envio pelo WhatsApp' OR acao LIKE 'Retorno de %') ORDER BY criado_em DESC,id DESC LIMIT 1",(id,)).fetchone()
+        last=c.execute("SELECT criado_em FROM comercial_eventos WHERE documento_id=? AND (acao='Resultado registrado' OR acao='Orçamento aberto para envio pelo WhatsApp' OR acao LIKE ?) ORDER BY criado_em DESC,id DESC LIMIT 1",(id,'Retorno de %')).fetchone()
         base={'telefone':contact.get('whatsapp') or contact.get('telefone') or '', 'ultimo_atendimento':last['criado_em'] if last else None, 'id':id,'numero':doc.get('orcamentoOrigemNumero') or doc.get('number',doc.get('numero','')),
               'cliente':contact.get('nome') or client.get('nome',''),'total':doc.get('total',0),
               'novo':bool(c.execute('SELECT 1 FROM comercial_novos WHERE documento_id=?',(id,)).fetchone()) if new is None else new,
@@ -103,16 +103,18 @@ class CommercialFollowupService:
 
     def listing(self):
         with database_connection(self.path) as c:
-            rows=c.execute("SELECT r.id,r.dados_json,a.*,n.documento_id AS new_id FROM registros r JOIN comercial_acompanhamentos a ON a.documento_id=r.id LEFT JOIN comercial_novos n ON n.documento_id=r.id WHERE r.categoria='documento'").fetchall()
+            rows=c.execute("SELECT r.id,r.dados_json,a.*,n.documento_id AS new_id FROM registros r LEFT JOIN comercial_acompanhamentos a ON a.documento_id=r.id LEFT JOIN comercial_novos n ON n.documento_id=r.id WHERE r.categoria='documento'").fetchall()
             data=[]
             for r in rows:
                 tracking=dict(r);id=tracking.pop('id');doc=json.loads(tracking.pop('dados_json'));new=bool(tracking.pop('new_id'))
-                data.append(self._view(c,id,doc,False,tracking,new))
-            data.sort(key=lambda d:(d['acompanhamento']['estado']!='ativo',d['acompanhamento']['previsto'] or '',str(d['numero']),d['id']))
+                if not tracking['documento_id'] and (doc.get('tipo')!='Orçamento' or doc.get('status') in ('Aprovado','Recusado')):
+                    continue
+                data.append(self._view(c,id,doc,False,tracking if tracking['documento_id'] else None,new))
+            data.sort(key=lambda d:(d['acompanhamento'] is None,d['acompanhamento']['estado']!='ativo' if d['acompanhamento'] else False,d['acompanhamento']['previsto'] or '' if d['acompanhamento'] else '',str(d['numero']),d['id']))
             completed=c.execute("SELECT COUNT(*) FROM comercial_eventos WHERE acao='Resultado registrado'").fetchone()[0]
             return {'dados':data,'agora':now().isoformat(),'resumo':{
-                'hoje':sum(d['acompanhamento']['situacao']=='Hoje' for d in data),
-                'atrasados':sum(d['acompanhamento']['situacao']=='Atrasado' for d in data),
+                'hoje':sum(bool(d['acompanhamento']) and d['acompanhamento']['situacao']=='Hoje' for d in data),
+                'atrasados':sum(bool(d['acompanhamento']) and d['acompanhamento']['situacao']=='Atrasado' for d in data),
                 'concluidos':completed}}
 
     def mutate(self,id,payload,actor):

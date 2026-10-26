@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 from tests.test_api import ApiTestCase
 from tests.test_client_credit import ClientCreditTests
 from backend.commercial_followup import business_date, TZ
-from backend.database import database_connection, initialize
+from backend.database import database_connection, initialize, _postgres_sql
 from backend.migrations import commercial_followup_v020
 
 class CommercialTests(ApiTestCase):
@@ -109,6 +109,33 @@ class CommercialTests(ApiTestCase):
             self.assertEqual(before,[tuple(r) for r in c.execute('SELECT * FROM comercial_eventos ORDER BY id')])
             self.assertEqual(tracking,[tuple(r) for r in c.execute('SELECT * FROM comercial_acompanhamentos')])
         self.assertEqual(detail['historico'][-1]['dados']['modelo'],'followup1')
+    def test_listing_includes_unstarted_budgets_without_mutation(self):
+        other=self.doc(self.c,25,kind='Orçamento')
+        order=self.doc(self.c,10,kind='Pedido')
+        with database_connection(self.auth.path) as c:
+            before=c.execute('SELECT COUNT(*) FROM comercial_acompanhamentos').fetchone()[0]
+        listing=self.request('/api/comercial')[1]['dados']
+        self.assertEqual({self.d['id'],other['id']},{d['id'] for d in listing})
+        self.assertTrue(all(d['acompanhamento'] is None for d in listing))
+        with database_connection(self.auth.path) as c:
+            self.assertEqual(before,c.execute('SELECT COUNT(*) FROM comercial_acompanhamentos').fetchone()[0])
+        self.act('iniciar')
+        listing=self.request('/api/comercial')[1]['dados']
+        self.assertEqual({self.d['id'],other['id']},{d['id'] for d in listing})
+        self.assertEqual(sum(d['acompanhamento'] is None for d in listing),1)
+    def test_last_contact_query_uses_postgres_safe_parameter(self):
+        from backend.commercial_followup import CommercialFollowupService
+        class Guard:
+            def __init__(self,connection):self.connection=connection
+            def execute(self,query,params=()):
+                translated=_postgres_sql(query)
+                # psycopg rejects a raw SQL LIKE '%' while using %s placeholders.
+                self_test.assertNotIn('Retorno de %',translated)
+                return self.connection.execute(query,params)
+        self_test=self
+        with database_connection(self.auth.path) as c:
+            view=CommercialFollowupService(self.auth.path)._view(Guard(c),self.d['id'],self.d)
+        self.assertIsNone(view['ultimo_atendimento'])
     def test_observation_reason_and_closure_validation(self):
         self.act('iniciar');before=self.get()['acompanhamento']['datas']
         with self.assertRaises(HTTPError):self.act('observacao',observacao=' ')
