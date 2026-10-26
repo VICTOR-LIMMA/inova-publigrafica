@@ -11,7 +11,11 @@ from .errors import ValidationError
 TZ = ZoneInfo('America/Sao_Paulo')
 DAYS = (1, 3, 5)
 RESULTS = ('Sem retorno', 'Cliente está analisando', 'Cliente pediu mais prazo',
-           'Dúvida respondida', 'Cliente aprovou', 'Cliente desistiu', 'Outro')
+           'Dúvida respondida', 'Cliente aprovou', 'Cliente desistiu', 'Outro',
+           'Cliente pediu prazo para analisar', 'Cliente demonstrou interesse',
+           'Cliente ficou com dúvida', 'Cliente solicitou alteração', 'Cliente não respondeu', 'Cliente recusou')
+CLOSE_REASONS = ('Orçamento aprovado', 'Cliente desistiu', 'Sem interesse',
+                 'Sem retorno após as tentativas', 'Orçamento recusado', 'Orçamento expirado', 'Outro')
 
 
 def now():
@@ -69,8 +73,12 @@ class CommercialFollowupService:
 
     def _view(self,c,id,doc,history=True,row=None,new=None):
         if row is None:row=c.execute('SELECT * FROM comercial_acompanhamentos WHERE documento_id=?',(id,)).fetchone()
-        base={'id':id,'numero':doc.get('number',doc.get('numero','')),
-              'cliente':(doc.get('cliente') or {}).get('nome',''),'total':doc.get('total',0),
+        client=doc.get('cliente') or {}
+        linked=c.execute('SELECT nome,whatsapp,telefone FROM clientes WHERE id=?',(client.get('id'),)).fetchone() if client.get('id') else None
+        contact=dict(linked) if linked else client
+        last=c.execute("SELECT criado_em FROM comercial_eventos WHERE documento_id=? AND (acao='Resultado registrado' OR acao='Orçamento aberto para envio pelo WhatsApp' OR acao LIKE 'Retorno de %') ORDER BY criado_em DESC,id DESC LIMIT 1",(id,)).fetchone()
+        base={'telefone':contact.get('whatsapp') or contact.get('telefone') or '', 'ultimo_atendimento':last['criado_em'] if last else None, 'id':id,'numero':doc.get('orcamentoOrigemNumero') or doc.get('number',doc.get('numero','')),
+              'cliente':contact.get('nome') or client.get('nome',''),'total':doc.get('total',0),
               'novo':bool(c.execute('SELECT 1 FROM comercial_novos WHERE documento_id=?',(id,)).fetchone()) if new is None else new,
               'permitido':doc.get('tipo')=='Orçamento' and doc.get('status') not in ('Aprovado','Recusado')}
         if not row:
@@ -82,7 +90,7 @@ class CommercialFollowupService:
             if not base['permitido'] and d['estado']=='ativo':
                 d['estado']='concluido';d['motivo']='Orçamento encerrado';d['previsto']=None
             target=datetime.fromisoformat(d['previsto']) if d['previsto'] else None
-            d['situacao']='Concluído' if not target else 'Atrasado' if target.date()<now().date() else 'Hoje' if target.date()==now().date() else 'Futuro'
+            d['situacao']=('Última tentativa realizada' if d['estado']=='ativo' and d['etapa']>=3 else 'Concluído') if not target else 'Atrasado' if target.date()<now().date() else 'Hoje' if target.date()==now().date() else 'Futuro'
             d['disponivel']=bool(target and target<=now() and base['permitido'])
             base['acompanhamento']=d
             base['historico']=[{**dict(e),'dados':json.loads(e['dados_json'])} for e in c.execute(
@@ -151,11 +159,13 @@ class CommercialFollowupService:
                 if payload.get('versao')!=t['versao'] or payload.get('etapa')!=t['etapa']:
                     raise ValidationError('O acompanhamento mudou em outra aba. Atualize a consulta.')
                 dates=json.loads(t['datas_json']);step=t['etapa']
+                if action in ('resultado','abrir') and step>=3:
+                    raise ValidationError('Última tentativa já realizada. Reagende ou encerre o acompanhamento.')
                 if action in ('resultado','abrir') and datetime.fromisoformat(dates[step])>timestamp:
                     raise ValidationError('Aguarde a data e o horário previstos para este retorno.')
                 if action=='abrir':
                     if payload.get('modelo')!='followup'+str(DAYS[step]):raise ValidationError('Modelo incompatível com a etapa atual.')
-                    label=f'Retorno de {DAYS[step]} dia(s) útil(eis) aberto'
+                    label=f'Retorno de {DAYS[step]} dia(s) útil(eis) aberto';info={'modelo':payload.get('modelo')}
                 elif action=='resultado':
                     result=payload.get('resultado');note=str(payload.get('observacao') or '').strip()
                     if result not in RESULTS:raise ValidationError('Selecione o resultado do contato.')
@@ -163,28 +173,38 @@ class CommercialFollowupService:
                     if len(note)>4000:raise ValidationError('A observação deve ter até 4000 caracteres.')
                     if result=='Cliente desistiu' and payload.get('confirmar_encerramento') is not True:
                         raise ValidationError('Confirme o encerramento do acompanhamento por desistência.')
-                    end=result in ('Cliente aprovou','Cliente desistiu') or step==2
-                    reason=result if result in ('Cliente aprovou','Cliente desistiu') else '3 tentativas realizadas' if end else ''
+                    end=result in ('Cliente aprovou','Cliente desistiu')
+                    reason=result if result in ('Cliente aprovou','Cliente desistiu') else 'Última tentativa realizada' if step==2 else ''
                     c.execute('UPDATE comercial_acompanhamentos SET etapa=?,estado=?,motivo=?,versao=versao+1 WHERE documento_id=?',
                               (step+1,'concluido' if end else 'ativo',reason,id))
-                    label='Resultado registrado';info={'resultado':result,'observacao':note}
+                    label='Resultado registrado';info={'resultado':result,'observacao':note,'modelo':'followup'+str(DAYS[step])}
                     if end:end_reason=reason
                 elif action=='reagendar':
-                    note=str(payload.get('observacao') or '').strip()
-                    if not note:raise ValidationError('Informe o motivo ou uma observação para reagendar o retorno.')
+                    note=str(payload.get('motivo') if 'motivo' in payload else payload.get('observacao') or '').strip()
+                    if not note:raise ValidationError('Informe o motivo para reagendar o retorno.')
                     if len(note)>4000:raise ValidationError('A observação deve ter até 4000 caracteres.')
                     try:target=datetime.strptime(str(payload.get('data',''))+' '+str(payload.get('hora','')),'%Y-%m-%d %H:%M').replace(tzinfo=TZ)
                     except ValueError:raise ValidationError('Informe nova data e novo horário válidos.')
                     if target<=timestamp:raise ValidationError('Escolha uma data e horário futuros.')
-                    info={'anterior':dates[step],'nova':target.isoformat(),'observacao':note};dates[step]=target.isoformat()
-                    c.execute('UPDATE comercial_acompanhamentos SET datas_json=?,versao=versao+1 WHERE documento_id=?',(json.dumps(dates),id))
+                    step=min(step,2)
+                    extra=str(payload.get('observacao') or '').strip()
+                    if len(extra)>4000:raise ValidationError('A observação deve ter até 4000 caracteres.')
+                    info={'motivo':note,'anterior':dates[step],'nova':target.isoformat(),'observacao':str(payload.get('observacao') or '').strip()};dates[step]=target.isoformat()
+                    c.execute("UPDATE comercial_acompanhamentos SET datas_json=?,etapa=?,motivo='',versao=versao+1 WHERE documento_id=?",(json.dumps(dates),step,id))
                     label='Retorno reagendado'
+                elif action=='observacao':
+                    note=str(payload.get('observacao') or '').strip()
+                    if not note or len(note)>4000:raise ValidationError('Informe uma observação de até 4000 caracteres.')
+                    c.execute('UPDATE comercial_acompanhamentos SET versao=versao+1 WHERE documento_id=?',(id,))
+                    label='Observação adicionada';info={'observacao':note}
                 elif action=='encerrar':
                     note=str(payload.get('observacao') or '').strip()
-                    if not note:raise ValidationError('Informe o motivo do encerramento.')
+                    reason=str(payload.get('motivo') or '').strip()
+                    if reason and reason not in CLOSE_REASONS:raise ValidationError('Selecione um motivo válido.')
+                    if (not reason or reason=='Outro') and not note:raise ValidationError('Informe o motivo do encerramento.')
                     if len(note)>4000:raise ValidationError('A observação deve ter até 4000 caracteres.')
-                    c.execute("UPDATE comercial_acompanhamentos SET estado='concluido',motivo='Encerramento manual',versao=versao+1 WHERE documento_id=?",(id,))
-                    label='Encerramento manual';info={'observacao':note}
+                    c.execute("UPDATE comercial_acompanhamentos SET estado='concluido',motivo=?,versao=versao+1 WHERE documento_id=?",(reason or 'Encerramento manual',id))
+                    label='Encerramento manual';info={'observacao':note,'motivo':reason or note}
                 else:raise ValidationError('Ação inválida.')
                 event(c,id,t,label,actor,info,key,signature)
                 if end_reason:event(c,id,t,'Encerramento',actor,{'motivo':end_reason})

@@ -125,7 +125,7 @@
    const contact=clean(client.whatsapp||client.telefone),normalized=phone(contact);
    let busy=false,key=null;
    const payments=Array.isArray(selected?.formasPagamento)?selected.formasPagamento:paymentOptions.slice(0,3);
-   dialog.innerHTML=`<header><div><h2 id="waTitle">${icon}Enviar pelo WhatsApp</h2><p>${esc(client.nome||'Cliente sem nome')}<br>${esc(contact||'Telefone não informado')}</p></div><button type="button" data-close aria-label="Fechar">×</button></header><div class="wa-body"><label for="waModel">Modelo de mensagem</label><select id="waModel">${contexts[ctx].map(v=>`<option value="${v}">${models[v]}</option>`).join('')}</select><fieldset id="waPayments" hidden><legend>Formas de pagamento na mensagem</legend>${paymentOptions.map(m=>`<label><input type="checkbox" value="${esc(m)}" ${payments.includes(m)?'checked':''}>${esc(m)}</label>`).join('')}</fieldset><p id="waError" role="alert"></p><label for="waMessage">Mensagem</label><textarea id="waMessage" rows="10"></textarea><small>Revise a mensagem. O envio é confirmado por você no WhatsApp.</small><p class="wa-phone-error" role="alert">${esc(normalized.error||'')}</p><div id="waCommercial"></div></div><footer><button type="button" data-close>Cancelar</button><button type="button" id="waOpen" class="wa-ready">${icon}Abrir WhatsApp</button></footer>`;
+   dialog.innerHTML=`<header><div><h2 id="waTitle">${icon}Enviar pelo WhatsApp</h2><p>${esc(client.nome||'Cliente sem nome')}<br>${esc(contact||'Telefone não informado')}</p></div><button type="button" data-close aria-label="Fechar">×</button></header><div class="wa-body"><label for="waModel">Modelo de mensagem</label><select id="waModel">${contexts[ctx].map(v=>`<option value="${v}">${models[v]}</option>`).join('')}</select><fieldset id="waPayments" hidden><legend>Formas de pagamento na mensagem</legend>${paymentOptions.map(m=>`<label><input type="checkbox" value="${esc(m)}" ${payments.includes(m)?'checked':''}>${esc(m)}</label>`).join('')}</fieldset><p id="waError" role="alert"></p><label for="waMessage">Mensagem</label><textarea id="waMessage" rows="10"></textarea><small>Revise a mensagem. O envio é confirmado por você no WhatsApp.</small><p class="wa-phone-error" role="alert">${esc(normalized.error||'')}</p></div><footer><button type="button" data-close>Cancelar</button><button type="button" id="waOpen" class="wa-ready">${icon}Abrir WhatsApp</button></footer>`;
    const $=s=>dialog.querySelector(s),select=$('#waModel'),text=$('#waMessage'),send=$('#waOpen'),error=$('#waError');
    dialog.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(!busy)dialog.close();});select.value=model;
    const allowed=()=>{
@@ -134,10 +134,6 @@
     const t=tracking?.acompanhamento;return !!(t?.disponivel&&'followup'+[1,3,5][t.etapa]===model);
    };
    const enable=()=>{send.disabled=busy||!!normalized.error||!text.value.trim()||!allowed();};
-   const refreshCommercial=()=>{
-    if(!tracking)return;
-    root.CommercialFollowup.renderDetail($('#waCommercial'),tracking,async()=>{tracking=await root.CommercialFollowup.get(id);refreshCommercial();generate();});
-   };
    const generate=()=>{
     error.textContent=!allowed()?(returns[model]?'Este retorno não está disponível. Inicie o acompanhamento ou aguarde a etapa atual e sua data prevista.':'Este pedido ainda não está disponível para retirada.'):'';
     $('#waPayments').hidden=model!=='budget';
@@ -153,11 +149,10 @@
     busy=true;enable();key=key||crypto.randomUUID();
     try{
      tracking=await root.CommercialFollowup.action(id,{acao:'abrir',modelo:model,chave:key,etapa:tracking?.acompanhamento?.etapa,versao:tracking?.acompanhamento?.versao});
-     key=null;refreshCommercial();error.textContent='WhatsApp aberto para envio. Isso não confirma envio ou entrega.';
+     key=null;error.textContent='WhatsApp aberto para envio. Isso não confirma envio ou entrega.';
     }catch(e){error.textContent='WhatsApp aberto, mas o registro do acompanhamento falhou: '+e.message;}
     finally{busy=false;enable();}
    };
-   refreshCommercial();
    generate();select.focus();
   }catch(e){if(token===sequence){const note=dialog.querySelector('[role=status]')||dialog.querySelector('#waError');if(note)note.textContent=e.message;}}
  }

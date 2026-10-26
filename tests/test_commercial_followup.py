@@ -73,13 +73,17 @@ class CommercialTests(ApiTestCase):
         self.assertEqual(self.get()['acompanhamento']['situacao'],'Atrasado')
         for step in range(3):
             self.act('resultado',resultado='Sem retorno',observacao=f'Tentativa {step+1}')
-        state=self.get();self.assertEqual(state['acompanhamento']['motivo'],'3 tentativas realizadas')
-        self.assertEqual(state['acompanhamento']['estado'],'concluido')
+        state=self.get();self.assertEqual(state['acompanhamento']['motivo'],'Última tentativa realizada')
+        self.assertEqual(state['acompanhamento']['estado'],'ativo')
         self.assertEqual(sum(e['acao']=='Resultado registrado' for e in state['historico']),3)
         self.assertEqual(self.request('/api/comercial')[1]['resumo']['concluidos'],3)
         d=next(d for d in self.request('/api/documentos')[1] if d['id']==self.d['id'])
         self.assertEqual(d['status'],'Aguardando aprovação')
         with self.assertRaises(HTTPError):self.act('resultado',resultado='Sem retorno',observacao='Quarta')
+        self.assertEqual(state['acompanhamento']['situacao'],'Última tentativa realizada')
+        self.act('reagendar',data='2026-11-10',hora='10:00',motivo='Cliente pediu novo retorno')
+        self.assertEqual(self.get()['acompanhamento']['etapa'],2)
+        self.act('encerrar',motivo='Sem retorno após as tentativas')
         self.act('reabrir');self.assertEqual(self.get()['acompanhamento']['ciclo'],2)
     def test_reschedule_and_manual_close_preserve_history(self):
         self.act('iniciar');dates=self.get()['acompanhamento']['datas']
@@ -90,6 +94,32 @@ class CommercialTests(ApiTestCase):
         self.assertEqual(state['historico'][-1]['dados']['anterior'],dates[0])
         self.act('encerrar',observacao='Encerrado manualmente')
         self.assertEqual(self.get()['acompanhamento']['motivo'],'Encerramento manual')
+    def test_panel_queries_preserve_data_and_expose_linked_phone(self):
+        client=self.request('/api/clientes/'+self.c)[1]
+        self.request('/api/clientes/'+self.c,'PUT',{**client,'whatsapp':'(71) 99999-8888'})
+        self.act('iniciar');self.due();self.act('resultado',resultado='Cliente demonstrou interesse',observacao='Retorno de teste')
+        with database_connection(self.auth.path) as c:
+            before=[tuple(r) for r in c.execute('SELECT * FROM comercial_eventos ORDER BY id')]
+            tracking=[tuple(r) for r in c.execute('SELECT * FROM comercial_acompanhamentos')]
+        for _ in range(3):
+            listing=self.request('/api/comercial')[1]['dados'];detail=self.get()
+            self.assertEqual(detail['telefone'],'(71) 99999-8888')
+            self.assertEqual(listing[0]['ultimo_atendimento'],detail['ultimo_atendimento'])
+        with database_connection(self.auth.path) as c:
+            self.assertEqual(before,[tuple(r) for r in c.execute('SELECT * FROM comercial_eventos ORDER BY id')])
+            self.assertEqual(tracking,[tuple(r) for r in c.execute('SELECT * FROM comercial_acompanhamentos')])
+        self.assertEqual(detail['historico'][-1]['dados']['modelo'],'followup1')
+    def test_observation_reason_and_closure_validation(self):
+        self.act('iniciar');before=self.get()['acompanhamento']['datas']
+        with self.assertRaises(HTTPError):self.act('observacao',observacao=' ')
+        self.act('observacao',observacao='Nota independente')
+        self.assertEqual(before,self.get()['acompanhamento']['datas'])
+        for reason in ['Outro','Inválido']:
+            with self.assertRaises(HTTPError):self.act('encerrar',motivo=reason)
+        self.act('encerrar',motivo='Outro',observacao='Justificativa real')
+        self.assertEqual(self.get()['historico'][-1]['dados']['motivo'],'Outro')
+        self.assertEqual(self.get()['acompanhamento']['estado'],'concluido')
+
     def test_contact_approval_and_abandonment_do_not_change_budget(self):
         for result in ['Cliente aprovou','Cliente desistiu']:
             self.d=self.doc(self.c,90,kind='Orçamento');self.act('iniciar');self.due()
