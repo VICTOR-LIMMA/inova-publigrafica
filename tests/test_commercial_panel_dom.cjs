@@ -15,7 +15,8 @@ async function submit(){ $('#crmForm form').dispatchEvent(new w.Event('submit',{
 (async()=>{
  await w.CommercialFollowup.decorateBoard($('.budget-board'));
  assert($('[data-crm-launch]').textContent.includes('(1)'));
- const trigger=$('[data-crm-launch]');trigger.focus();trigger.click();await until(()=>$('#crmPanelCount').textContent.includes('1 de 1'));
+ const trigger=$('[data-crm-launch]');trigger.focus();trigger.click();await until(()=>$('#crmPanelCount').textContent.includes('3 de 3'));
+ assert($('#commercialPanel tbody').textContent.includes('Não iniciada'));
  assert.equal(writes.length,0);assert.equal($('#boardSearch').value,'mantido');
  change('#crmSearch','não existe');assert($('#commercialPanel tbody').textContent.includes('Nenhum acompanhamento'));
  change('#crmSearch','999998888');assert($('#commercialPanel tbody').textContent.includes('Camila'));
@@ -36,6 +37,9 @@ async function submit(){ $('#crmForm form').dispatchEvent(new w.Event('submit',{
  $('#commercialPanel [data-crm-back]').click();change('#crmSituation','encerrados');await until(()=>$('#commercialPanel tbody').textContent.includes('Encerrado'));
  const before=writes.length;$('#commercialPanel [data-crm-refresh]').click();await sleep();$('#commercialPanel [data-crm-close]').click();assert.equal(d.activeElement,trigger);assert.equal($('#boardSearch').value,'mantido');assert.equal(writes.length,before);
  w.CommercialFollowup.openPanel(f.late.id);await until(()=>$('#crmPanelDetail [data-crm-action=abrir]'));$('#crmPanelDetail [data-crm-action=abrir]').click();await until(()=>w.editor);assert.equal(w.editor.id,f.late.id);assert.equal(w.route,'orcamento');
+ await w.WhatsAppCenter.open('documento',f.budget.id);await until(()=>$('#waMessage'));
+ assert($('#waMessage').value.includes('orçamento solicitado'));$('#waOpen').click();await until(()=>w.opened?.[0]?.includes('whatsapp.com/send'));
+ assert.equal(new URL(w.opened[0]).searchParams.get('text'),$('#waMessage').value);$('#whatsappCenter').close();
  // Filter categories on all rows, regardless of display size; no mutation.
  const match=w.CommercialFollowup.matchesPanel;
  assert(match({cliente:'José',numero:'000038',telefone:'(71) 99999-8888',acompanhamento:{estado:'ativo',etapa:1,responsavel_id:'a',situacao:'Hoje',previsto:'2026-10-26'}},{search:'jose',situation:'hoje',owner:'a',step:'1'}));
