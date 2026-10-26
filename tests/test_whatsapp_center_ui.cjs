@@ -62,17 +62,17 @@ const f=JSON.parse(process.env.WA_FIXTURE);assert.equal(new URL(f.base).hostname
  await p.setViewportSize({width:1366,height:768});
  await p.locator('#commercialDashboard [data-crm-action=reagendar][data-crm-id="'+f.budget.id+'"]').click();
  await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('observação'));
- assert.equal(await p.locator('#crmForm textarea').inputValue(),'');await p.locator('#crmForm header [data-close]').click();
+ assert.equal(await p.locator('#crmForm [name=motivo]').inputValue(),'');await p.locator('#crmForm header [data-close]').click();
  await p.reload();await p.locator('#commercialDashboard [data-crm-action=abrir][data-crm-id="'+f.budget.id+'"]').click();await p.locator('#commercialEditor').waitFor();
  await p.waitForFunction(()=>document.querySelector('#commercialEditor')?.textContent.includes('Próximo retorno'));await p.locator('#commercialEditor [data-crm-action=encerrar]').click();
- await p.locator('#crmForm textarea').fill('Encerramento em teste isolado');await p.locator('#crmForm [type=submit]').click();await p.locator('#crmForm').waitFor({state:'hidden'});
+ await p.locator('#crmForm select').selectOption('Outro');await p.locator('#crmForm textarea').fill('Encerramento em teste isolado');await p.locator('#crmForm [type=submit]').click();await p.locator('#crmForm').waitFor({state:'hidden'});
  await p.waitForFunction(()=>document.querySelector('#commercialEditor').textContent.includes('Encerramento manual'));
  // Etapa atrasada: resultado obrigatório, campo vazio, mensagem correta e próxima etapa.
  await p.goto(f.base+'/dashboard');const row=p.locator('#commercialDashboard tr').filter({has:p.locator('[data-crm-id="'+f.late.id+'"]')});
  await row.locator('[data-crm-action=whatsapp]').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'followup1');await close();
  await row.locator('[data-crm-action=resultado]').click();assert.equal(await p.locator('#crmForm textarea').inputValue(),'');
  await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('Selecione o resultado'));
- await p.locator('#crmForm select').selectOption('Sem retorno');await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('observação'));
+ await p.locator('#crmForm select').selectOption('Cliente não respondeu');await p.locator('#crmForm [type=submit]').click();assert((await p.locator('#crmForm [role=alert]').textContent()).includes('observação'));
  await p.locator('#crmForm textarea').fill('Contato sem resposta, teste isolado');await p.locator('#crmForm [type=submit]').click();await p.locator('#crmForm').waitFor({state:'hidden'});
  await p.waitForFunction(id=>[...document.querySelectorAll('#commercialDashboard tr')].find(r=>r.querySelector('[data-crm-id="'+id+'"]'))?.textContent.includes('3 dias úteis'),f.late.id);
  await row.locator('[data-crm-action=whatsapp]').click();await p.locator('#waModel').waitFor();assert.equal(await p.locator('#waModel').inputValue(),'followup3');await close();
