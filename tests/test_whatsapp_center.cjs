@@ -53,7 +53,7 @@ let calls=[];const originalOpen=globalThis.open;globalThis.open=(...args)=>calls
 try{
  wa.abrirWhatsApp('(71) 99999-8888',edited);
  const [link,target,features]=calls[0],url=new URL(link);
- assert.equal(url.pathname,'/5571999998888');assert.equal(url.searchParams.get('text'),edited);
+ assert.equal(url.hostname,'web.whatsapp.com');assert.equal(url.pathname,'/send');assert.equal(url.searchParams.get('phone'),'5571999998888');assert.equal(url.searchParams.get('text'),edited);
  assert.equal(target,'_blank');assert.equal(features,'noopener,noreferrer');
  assert(link.includes('%F0%9F'));assert(!link.includes('%EF%BF%BD'));assert(!link.includes('%25F0'));
  for(const emoji of ['😁','✅','🛎','📌','🕗'])assert(url.searchParams.get('text').includes(emoji));
@@ -61,6 +61,16 @@ try{
  for(const text of ['100% + & # ? = / %F0%9F 😁\nSegunda linha','é 👨‍👩‍👧‍👦 👍🏽 🇧🇷',...['budget','followup1','followup3','followup5'].map(m=>wa.message(m,budget,c)),wa.message('info',order,c),ready,wa.message('quick',null,c)]){
   wa.abrirWhatsApp('5571999998888',text);assert.equal(new URL(calls.at(-1)[0]).searchParams.get('text'),text);
  }
+ const navDescriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ try{
+  for(const nav of [{userAgent:'Android'},{userAgent:'iPhone'},{userAgent:'iPad'},{userAgent:'Macintosh',platform:'MacIntel',maxTouchPoints:5}]){
+   Object.defineProperty(globalThis,'navigator',{configurable:true,value:nav});
+   wa.abrirWhatsApp('5571999998888',edited);
+   const mobileUrl=new URL(calls.at(-1)[0]);
+   assert.equal(mobileUrl.hostname,'api.whatsapp.com');assert.equal(mobileUrl.pathname,'/send');
+   assert.equal(mobileUrl.searchParams.get('phone'),'5571999998888');assert.equal(mobileUrl.searchParams.get('text'),edited);
+  }
+ }finally{if(navDescriptor)Object.defineProperty(globalThis,'navigator',navDescriptor);else delete globalThis.navigator;}
  const count=calls.length;assert.throws(()=>wa.abrirWhatsApp('123',edited));assert.equal(calls.length,count);
  const oldError=console.error;console.error=()=>{};
  try{for(const bad of ['Texto �','Texto \uD83D'])assert.throws(()=>wa.abrirWhatsApp('5571999998888',bad));}finally{console.error=oldError;}
