@@ -25,7 +25,12 @@
   const normalized=phone(telefone);
   if(!normalized.number)throw Error(normalized.error||'Telefone inválido');
   const mensagemOriginal=String(mensagem);
-  const url=new URL('https://wa.me/'+normalized.number);
+  // Evita o redirecionamento de wa.me que pode substituir emojis por U+FFFD.
+  const nav=root.navigator;
+  const mobile=/Android|iPhone|iPad|iPod/i.test(nav?.userAgent||'')||
+   (nav?.platform==='MacIntel'&&nav?.maxTouchPoints>1);
+  const url=new URL(mobile?'https://api.whatsapp.com/send':'https://web.whatsapp.com/send');
+  url.searchParams.set('phone',normalized.number);
   url.searchParams.set('text',mensagemOriginal);
   const mensagemRecuperada=url.searchParams.get('text');
   if(mensagemRecuperada!==mensagemOriginal||/%EF%BF%BD/i.test(url.toString())){
