@@ -14,6 +14,11 @@
 .quick-pos-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,.8fr);gap:18px;align-items:stretch}
 .quick-pos .catalog-card{min-width:0}.quick-pos h3{font-size:18px;margin-bottom:16px}
 .quick-entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(135px,180px) auto;gap:12px;align-items:end}.quick-entry>*{min-width:0}.quick-entry label{display:block;font-size:13px;font-weight:600;margin-bottom:7px}.quick-entry input{width:100%;min-height:46px}.quick-entry .btn{min-height:46px;white-space:nowrap}.quick-entry .btn:disabled{opacity:.55;cursor:not-allowed}.quick-price-box input[readonly]{background:var(--pg-bg)}
+#catalogView .quick-pos .quick-entry input,#catalogView .quick-pos #quickDiscount{box-sizing:border-box;width:100%;min-width:0;min-height:46px;padding:10px 14px;border:1px solid var(--pg-border);border-radius:11px;background:var(--theme-field,var(--pg-card));color:var(--pg-text);font:inherit;font-size:13px;transition:border-color .16s ease,box-shadow .16s ease}
+#catalogView .quick-pos .quick-entry input::placeholder,#catalogView .quick-pos #quickDiscount::placeholder{color:var(--pg-muted);opacity:1}
+#catalogView .quick-pos .quick-entry input:focus-visible,#catalogView .quick-pos #quickDiscount:focus-visible{outline:none;border-color:var(--pg-purple);box-shadow:0 0 0 3px color-mix(in srgb,var(--pg-purple) 20%,transparent)}
+#catalogView .quick-pos .quick-entry input[readonly]{background:var(--pg-bg)}
+.quick-entry .btn{border-radius:11px}
 .quick-search-box{position:relative}.quick-search-box label,.quick-pos-checkout>label{display:block;font-size:13px;font-weight:600;margin-bottom:7px}.quick-search-box input{width:100%;min-height:46px}
 #quickSuggestions{position:absolute;z-index:10;left:0;right:0;top:100%;max-height:290px;overflow:auto;background:var(--pg-card);color:var(--pg-text);border:1px solid var(--pg-border);border-radius:10px;box-shadow:var(--pg-shadow-hover)}
 #quickSuggestions[hidden]{display:none}#quickSuggestions p{padding:12px;margin:0;color:var(--pg-muted);font-size:12px}
