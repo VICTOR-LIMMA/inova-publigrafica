@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+from uuid import uuid4
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +51,15 @@ class ApiTestCase(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def request(self, path, method="GET", payload=None):
+        # Casos legados de teste montam um produto temporário no SQLite isolado.
+        # Casos do checkout atual fornecem `itens` explicitamente.
+        if path == '/api/vendas-rapidas' and method == 'POST' and isinstance(payload, dict) and 'itens' not in payload and payload.get('valor_vendido'):
+            product_id = str(uuid4())
+            with sqlite3.connect(self.server.application.settings.database_path) as connection:
+                connection.execute("INSERT OR IGNORE INTO categorias (id,nome) VALUES ('quick-test-cat','Gráfica Rápida')")
+                connection.execute("INSERT INTO produtos (id,categoria_id,nome,unidade_venda,preco_padrao) VALUES (?,?,?,?,?)",
+                                   (product_id, 'quick-test-cat', payload.get('descricao') or 'Produto de teste', 'unidade', payload['valor_vendido']))
+            payload = {**payload, 'itens': [{'produto_id': product_id, 'quantidade': 1}]}
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
         request = Request(
             f"{self.base_url}{path}",
@@ -1469,7 +1479,7 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual((sale['valor_pago'], sale['saldo']), (25, 0))
         _, sales = self.request('/api/vendas-rapidas')
-        self.assertEqual(sales[0]['descricao'], 'Impressão colorida')
+        self.assertEqual(sales[0]['descricao'], 'Impressão colorida (Quantidade: 1)')
         self.assertEqual(sales[0]['loja'], 'Loja G1')
         with self.assertRaises(HTTPError) as error:
             self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos", 'POST',
@@ -1526,6 +1536,47 @@ class ApiTestCase(unittest.TestCase):
             with self.assertRaises(HTTPError) as invalid:
                 self.request('/api/vendas-rapidas', 'POST', {**base, 'forma_pagamento': method})
             self.assertEqual(invalid.exception.code, 400)
+
+    def test_desconto_venda_rapida_recalculado_com_preco_oficial(self):
+        from backend.payment_dates import local_today
+        _, category = self.request('/api/categorias', 'POST', {'nome': 'Gráfica Rápida'})
+        _, product = self.request('/api/produtos', 'POST', {
+            'nome': 'Caneta de teste', 'categoria_id': category['id'],
+            'unidade_venda': 'unidade', 'preco_padrao': 50, 'ativo': True,
+        })
+        base = {'loja': 'Loja G1', 'forma_pagamento': 'PIX',
+                'itens': [{'produto_id': product['id'], 'quantidade': 2}]}
+        _, no_discount = self.request('/api/vendas-rapidas', 'POST', base)
+        self.assertEqual((no_discount['subtotal_bruto'], no_discount['desconto_valor'], no_discount['valor_vendido']), (100, 0, 100))
+        _, integer = self.request('/api/vendas-rapidas', 'POST', {**base, 'desconto_valor': '15.00'})
+        _, cents = self.request('/api/vendas-rapidas', 'POST', {**base, 'desconto_valor': '10.25',
+                           'subtotal_bruto': '100.00', 'valor_vendido': '89.75'})
+        self.assertEqual((integer['valor_vendido'], cents['valor_vendido']), (85, 89.75))
+        self.assertEqual(cents['descricao'], 'Caneta de teste (Quantidade: 2)')
+        for discount in ('100.00', '120.00', '-1.00', '0.001', 'invalido'):
+            with self.subTest(discount=discount), self.assertRaises(HTTPError) as invalid:
+                self.request('/api/vendas-rapidas', 'POST', {**base, 'desconto_valor': discount})
+            self.assertEqual(invalid.exception.code, 400)
+        for forged in ({'valor_vendido': '1.00'}, {'subtotal_bruto': '1.00'},
+                       {'itens': [{'produto_id': product['id'], 'quantidade': 2, 'preco_padrao': 1}], 'valor_vendido': '1.00'}):
+            with self.subTest(forged=forged), self.assertRaises(HTTPError) as invalid:
+                self.request('/api/vendas-rapidas', 'POST', {**base, 'desconto_valor': '10.25', **forged})
+            self.assertEqual(invalid.exception.code, 400)
+        with self.assertRaises(HTTPError):
+            self.request('/api/vendas-rapidas', 'POST', {'loja': 'Loja G1', 'forma_pagamento': 'PIX', 'valor_vendido': 100, 'itens': []})
+        _, listed = self.request('/api/vendas-rapidas')
+        saved = next(sale for sale in listed if sale['id'] == cents['id'])
+        self.assertEqual((saved['subtotal_bruto'], saved['desconto_valor'], saved['forma_pagamento']), (100, 10.25, 'PIX'))
+        day = local_today()
+        _, dashboard = self.request(f'/api/dashboard?inicio={day}&fim={day}')
+        _, finance = self.request(f'/api/financeiro?inicio={day}&fim={day}')
+        self.assertEqual((dashboard['vendas_rapidas_total'], finance['resumo']['valor_vendas_rapidas']), (274.75, 274.75))
+        _, legacy = self.request('/api/vendas-rapidas', 'POST', base)
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute('UPDATE vendas_rapidas SET subtotal_bruto = NULL WHERE id = ?', (legacy['id'],))
+        _, history = self.request('/api/vendas-rapidas')
+        old = next(sale for sale in history if sale['id'] == legacy['id'])
+        self.assertEqual((old['subtotal_bruto'], old['desconto_valor'], old['valor_vendido']), (100, 0, 100))
 
 
     def test_administrador_cadastra_e_lista_usuarios(self):
