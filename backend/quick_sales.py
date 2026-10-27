@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from zoneinfo import ZoneInfo
 from uuid import uuid4
 
 from .database import database_connection
 from .errors import ValidationError
-from .payment_dates import local_today, payment_date
+from .payment_dates import payment_date
 
 
 PAYMENT_METHODS = {"PIX", "Dinheiro", "Cartão de débito", "Cartão de crédito", "Transferência", "Boleto", "Link de pagamento", "Outro"}
@@ -41,6 +41,7 @@ class QuickSaleService:
             raise ValidationError("Informe se a venda foi da Loja G1 ou do Quiosque.")
         with database_connection(self.database_path) as connection:
             seller, seller_id = user["nome"], user["id"]
+            now = datetime.now(ZoneInfo("America/Sao_Paulo"))
             if client_id:
                 registered = connection.execute(
                     "SELECT nome FROM clientes WHERE id = ? AND ativo = 1", (client_id,)
@@ -55,8 +56,8 @@ class QuickSaleService:
                 "valor_pago": paid, "vendedor": seller, "vendedor_id": seller_id,
                 "cliente_nome": client, "cliente_id": client_id,
                 "loja": store, "usuario_id": user["id"],
-                "data_venda": self._date(payload.get("data_venda")),
-                "criado_em": datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(timespec="seconds"),
+                "data_venda": now.date().isoformat(),
+                "criado_em": now.isoformat(timespec="seconds"),
             }
             connection.execute(
                 """INSERT INTO vendas_rapidas
@@ -196,15 +197,6 @@ class QuickSaleService:
         if method not in PAYMENT_METHODS:
             raise ValidationError("Informe uma forma de pagamento válida.")
         return method
-
-    @staticmethod
-    def _date(value):
-        value = str(value or local_today())
-        try:
-            date.fromisoformat(value)
-        except ValueError as error:
-            raise ValidationError("A data da venda é inválida.") from error
-        return value
 
     @staticmethod
     def _amount(value, label, allow_zero=False):
