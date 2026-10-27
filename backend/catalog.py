@@ -17,7 +17,7 @@ from .spreadsheet_import import products_from_xlsx
 
 
 RESOURCES = frozenset({"clientes", "categorias", "produtos"})
-UNITS = frozenset({"unidade", "metro", "metro_linear", "metro_quadrado", "centimetro", "pacote", "servico"})
+UNITS = frozenset({"unidade", "metro", "metro_linear", "metro_quadrado", "metro_quadrado_unitario", "centimetro", "pacote", "servico"})
 
 
 class CatalogService:
@@ -180,11 +180,13 @@ class CatalogService:
             raise ValidationError("O preço padrão é inválido.") from error
         if not math.isfinite(price) or price < 0:
             raise ValidationError("O preço padrão não pode ser negativo.")
+        if unit == "metro_quadrado_unitario" and price == 0:
+            raise ValidationError("Informe um preço por m² maior que zero.")
         try:
-            minimum = float(data.get("preco_minimo", 0) if unit == "metro_quadrado" else 0)
+            minimum = float(data.get("preco_minimo", 0) if unit in {"metro_quadrado", "metro_quadrado_unitario"} else 0)
         except (TypeError, ValueError) as error:
             raise ValidationError("Informe o preço mínimo do item para o produto vendido por m².") from error
-        if unit == "metro_quadrado" and (not math.isfinite(minimum) or minimum <= 0):
+        if unit in {"metro_quadrado", "metro_quadrado_unitario"} and (not math.isfinite(minimum) or minimum <= 0):
             raise ValidationError("Informe um preço mínimo do item maior que zero para o produto vendido por m².")
         width = None
         if unit == "metro_linear":
@@ -235,7 +237,7 @@ class CatalogService:
             "unidade_venda": unit,
             "largura_faixa_cm": data.get("largura_faixa_cm"),
             "preco_padrao": price,
-            "preco_minimo": self._import_price(data.get("preco_minimo", 0)) if unit == "metro_quadrado" else 0,
+            "preco_minimo": self._import_price(data.get("preco_minimo", 0)) if unit in {"metro_quadrado", "metro_quadrado_unitario"} else 0,
             "permite_medida": allows_measurement,
             "ativo": active,
         }
@@ -341,15 +343,17 @@ class CatalogService:
 
     @staticmethod
     def _import_unit(value: str) -> str:
-        normalized = re.sub(r"[^a-z0-9]+", "_", value.lower().translate(str.maketrans("áàãâéêíóôõúç", "aaaaeeiooouc"))).strip("_")
+        normalized = re.sub(r"[^a-z0-9]+", "_", value.lower().replace("²", "2").translate(str.maketrans("áàãâéêíóôõúç", "aaaaeeiooouc"))).strip("_")
         aliases = {
             "metro_linear": "metro_linear", "unidade": "unidade", "un": "unidade", "metro": "metro", "m": "metro",
             "metro_quadrado": "metro_quadrado", "m2": "metro_quadrado", "m_2": "metro_quadrado",
+            "metro_quadrado_unitario": "metro_quadrado_unitario", "metro_quadrado_por_unidade": "metro_quadrado_unitario",
+            "m2_unitario": "metro_quadrado_unitario", "m2_por_unidade": "metro_quadrado_unitario",
             "centimetro": "centimetro", "cm": "centimetro", "pacote": "pacote", "servico": "servico",
         }
         unit = aliases.get(normalized)
         if unit not in UNITS:
-            raise ValidationError("Unidade inválida. Use unidade, metro, metro quadrado, centímetro, pacote ou serviço.")
+            raise ValidationError("Unidade inválida. Use unidade, metro, metro linear, metro quadrado, metro quadrado por unidade, centímetro, pacote ou serviço.")
         return unit
 
     @staticmethod

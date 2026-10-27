@@ -864,11 +864,11 @@
 <script defer src="/assets/js/client-directory.js?v=20261024-wa"></script>
 <link rel="stylesheet" href="/assets/css/client-credit.css?v=20261021-1">
 <script defer src="/assets/js/client-credit.js?v=20261024-wa"></script>
-<script src="/assets/js/linear-meter.js?v=20261020-1"></script>
+<script src="/assets/js/linear-meter.js?v=20261027-m2u"></script>
 <link rel="stylesheet" href="/assets/css/whatsapp-center.css?v=20261024-1">
 <link rel="stylesheet" href="/assets/css/commercial-followup.css?v=20261026-panel">
 <script src="/assets/js/commercial-followup.js?v=20261026-fix1"></script>
-<script src="/assets/js/whatsapp-center.js?v=20261026-panel"></script>
+<script src="/assets/js/whatsapp-center.js?v=20261027-m2u"></script>
 <script>
 (function(){
   const fmt = v => (isFinite(v)?v:0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
@@ -1008,10 +1008,10 @@
   function newItem(desc='', qtd=1, valor=0, entregaStatus='Pendente', extra={}){
     itemSeq++;
     const item = { id:'it'+itemSeq, desc, qtd, valor, entregaStatus };
-    if(extra.unidade === 'metro_quadrado') Object.assign(item, {
-      unidade:'metro_quadrado', largura_cm:extra.largura_cm ?? '', altura_cm:extra.altura_cm ?? '',
+    if(['metro_quadrado','metro_quadrado_unitario'].includes(extra.unidade)) Object.assign(item, {
+      unidade:extra.unidade, largura_cm:extra.largura_cm ?? '', altura_cm:extra.altura_cm ?? '',
       preco_m2:extra.preco_m2 ?? '', preco_minimo:extra.preco_minimo ?? 45,
-      ...(extra.valorTotal != null ? {valorTotal:extra.valorTotal} : {legacyTotal:(Number(qtd)||0)*(Number(valor)||0)}),
+      ...(extra.valorTotal != null ? {valorTotal:extra.valorTotal} : extra.unidade==='metro_quadrado'?{legacyTotal:(Number(qtd)||0)*(Number(valor)||0)}:{}),
       ...(extra.produto_id ? {produto_id:extra.produto_id} : {}),
     });
     if(extra.unidade === 'metro_linear') Object.assign(item, {
@@ -1033,30 +1033,43 @@
     if(!(width>0 && height>0 && rate>0 && quantity>0)) return 0;
     return Math.max(Number(item.preco_minimo)||0, Math.round(width*height/10000*quantity*rate*100)/100);
   }
+  function measuredUnitPrice(item){
+    const width=Number(item.largura_cm),height=Number(item.altura_cm),rate=Number(item.preco_m2);
+    if(!(width>0&&height>0&&rate>0))return 0;
+    return Math.max(Number(item.preco_minimo)||0,Math.round((width*height/10000*rate+Number.EPSILON)*100)/100);
+  }
+  function measuredUnitTotal(item){return Math.round(measuredUnitPrice(item)*Number(item.qtd||0)*100)/100;}
   function itemTotal(item){
     if(item.unidade==='metro_linear') return Number(item.valorTotal) || 0;
     if(item.unidade==='metro_quadrado') return Number(item.legacyTotal ?? item.valorTotal) || 0;
+    if(item.unidade==='metro_quadrado_unitario') return Number(item.valorTotal) || 0;
     return (Number(item.qtd)||0)*(Number(item.valor)||0);
   }
   function updateMeasuredAmount(item){
-    item.valorTotal=item.unidade==='metro_linear'?linearLineTotal(item):measuredLineTotal(item);
-    item.valor=Number(item.qtd)>0 ? item.valorTotal/Number(item.qtd) : 0;
+    item.valorTotal=item.unidade==='metro_linear'?linearLineTotal(item):item.unidade==='metro_quadrado_unitario'?measuredUnitTotal(item):measuredLineTotal(item);
+    item.valor=item.unidade==='metro_quadrado_unitario'?measuredUnitPrice(item):Number(item.qtd)>0 ? item.valorTotal/Number(item.qtd) : 0;
   }
   function measureDescription(item){
     if(item.unidade==='metro_linear') return `${linearDescription(item)} · ${fmt(itemTotal(item))} pelo item`;
     const area=Number(item.largura_cm)*Number(item.altura_cm)/10000;
+    if(item.unidade==='metro_quadrado_unitario')return area>0&&Number(item.preco_m2)>0&&Number(item.qtd)>0
+      ? `${new Intl.NumberFormat('pt-BR',{maximumFractionDigits:4}).format(area)} m² por unidade · cálculo bruto ${fmt(area*Number(item.preco_m2))} · mínimo por unidade ${fmt(item.preco_minimo)} · valor unitário ${fmt(measuredUnitPrice(item))} · ${item.qtd} unidades · total ${fmt(itemTotal(item))}`
+      : 'Informe medidas, preço por m², mínimo por unidade e quantidade.';
     return area>0&&Number(item.preco_m2)>0&&Number(item.qtd)>0
       ? `${new Intl.NumberFormat('pt-BR',{maximumFractionDigits:4}).format(area*Number(item.qtd))} m² no total · ${fmt(itemTotal(item))} pelo item`
       : 'Preencha as medidas, a quantidade e o preço por m² para calcular.';
   }
   function syncMeasuredRow(row,item){
     const linear=item.unidade==='metro_linear';
-    const measured=item.unidade==='metro_quadrado'||linear;
+    const perUnit=item.unidade==='metro_quadrado_unitario';
+    const measured=item.unidade==='metro_quadrado'||perUnit||linear;
     const panel=row.nextElementSibling;
     panel.hidden=!measured;
     row.classList.toggle('has-measures',measured);
     row.querySelector('.measure-toggle input').checked=measured&&!linear;
-    row.querySelector('.measure-toggle').hidden=linear;
+    row.querySelector('.measure-toggle').hidden=linear||perUnit;
+    panel.querySelector('.item-measure-header strong').textContent=perUnit?'Metro quadrado por unidade':'Medidas do item';
+    panel.querySelector('.minimum-field').firstChild.textContent=perUnit?'Preço mínimo por unidade (R$)':'Preço mínimo do item (R$)';
     panel.classList.toggle('is-linear',linear);
     row.querySelector('.valor').readOnly=measured;
     row.querySelector('.valor').title=linear?'Valor por metro linear; altere no painel de medidas':measured?'Preço por m²; altere no painel de medidas':'';
@@ -1102,14 +1115,14 @@
       <tr class="item-main-row" data-id="${it.id}">
         <td><input type="text" class="desc" list="productSuggestions" autocomplete="off" value="${escapeHtml(it.desc)}" placeholder="Ex: Banner lona 2x1m"><small class="item-description-full no-print" ${it.desc.length > 32 ? '' : 'hidden'}>${escapeHtml(it.desc)}</small><label class="measure-toggle no-print"><input type="checkbox" ${it.unidade==='metro_quadrado'?'checked':''}><span class="measure-toggle-chip"><span class="measure-toggle-icon" aria-hidden="true">m²</span>Calcular por m²</span></label></td>
         <td class="col-qtd"><input type="number" class="num qtd" min="0" step="1" value="${it.qtd}"></td>
-        <td class="col-valor"><input type="number" class="num valor" min="0" step="0.01" value="${escapeHtml(it.unidade==='metro_quadrado'?it.preco_m2:it.valor)}" ${it.unidade==='metro_quadrado'?'readonly':''}></td>
+        <td class="col-valor"><input type="number" class="num valor" min="0" step="0.01" value="${escapeHtml(['metro_quadrado','metro_quadrado_unitario'].includes(it.unidade)?it.preco_m2:it.valor)}" ${['metro_quadrado','metro_quadrado_unitario'].includes(it.unidade)?'readonly':''}></td>
         <td class="total-cell">${fmt(itemTotal(it))}</td>
         <td class="col-item-status no-print"><select class="item-delivery-status" aria-label="Situação de entrega de ${escapeHtml(it.desc || 'item')}"><option ${it.entregaStatus==='Pendente'?'selected':''}>Pendente</option><option ${it.entregaStatus==='Disponível para Retirada'?'selected':''}>Disponível para Retirada</option><option ${it.entregaStatus==='Entregue'?'selected':''}>Entregue</option></select></td>
         <td class="col-del no-print"><button class="row-del" title="Remover item" data-id="${it.id}">&times;</button></td>
       </tr>
-      <tr class="item-measure-row no-print" data-id="${it.id}" ${it.unidade==='metro_quadrado'?'':'hidden'}><td colspan="6"><div class="item-measurements"><div class="item-measure-header"><strong>Medidas do item</strong><small>Informe as medidas em centímetros</small></div><div class="measure-fields"><label>Largura (cm)<input class="width-cm" type="number" min="0.01" step="0.01" value="${escapeHtml(it.largura_cm??'')}"></label><label>Altura (cm)<input class="height-cm" type="number" min="0.01" step="0.01" value="${escapeHtml(it.altura_cm??'')}"></label><label>Preço por m² (R$)<input class="rate-m2" type="number" min="0.01" step="0.01" value="${escapeHtml(it.preco_m2??'')}"></label><label class="minimum-field">Mínimo do item (R$)<input type="number" min="0.01" step="0.01" value="${escapeHtml(it.preco_minimo??45)}" ${it.produto_id?'readonly':''}></label></div><div class="measure-summary" aria-live="polite"></div></div></td></tr>
+      <tr class="item-measure-row no-print" data-id="${it.id}" ${['metro_quadrado','metro_quadrado_unitario'].includes(it.unidade)?'':'hidden'}><td colspan="6"><div class="item-measurements"><div class="item-measure-header"><strong>Medidas do item</strong><small>Informe as medidas em centímetros</small></div><div class="measure-fields"><label>Largura (cm)<input class="width-cm" type="number" min="0.01" step="0.01" value="${escapeHtml(it.largura_cm??'')}"></label><label>Altura (cm)<input class="height-cm" type="number" min="0.01" step="0.01" value="${escapeHtml(it.altura_cm??'')}"></label><label>Preço por m² (R$)<input class="rate-m2" type="number" min="0.01" step="0.01" value="${escapeHtml(it.preco_m2??'')}"></label><label class="minimum-field">Mínimo do item (R$)<input type="number" min="0.01" step="0.01" value="${escapeHtml(it.preco_minimo??45)}" ${it.produto_id?'readonly':''}></label></div><div class="measure-summary" aria-live="polite"></div></div></td></tr>
     `).join('');
-    items.forEach(it=>{ if(['metro_quadrado','metro_linear'].includes(it.unidade)) syncMeasuredRow(itemsBody.querySelector(`tr[data-id="${it.id}"]`),it) });
+    items.forEach(it=>{ if(['metro_quadrado','metro_quadrado_unitario','metro_linear'].includes(it.unidade)) syncMeasuredRow(itemsBody.querySelector(`tr[data-id="${it.id}"]`),it) });
     sizeQuantityColumn();
     updateTotals();
   }
@@ -1160,7 +1173,7 @@
     if(e.target.classList.contains('height-cm')) { if(it.unidade==='metro_linear') it.comprimento_cm=e.target.value; else it.altura_cm=e.target.value; }
     if(e.target.classList.contains('rate-m2')) { if(it.unidade==='metro_linear') it.preco_metro_linear=e.target.value; else it.preco_m2=e.target.value; }
     if(e.target.closest('.minimum-field')) it.preco_minimo=e.target.value;
-    if(['metro_quadrado','metro_linear'].includes(it.unidade) && !e.target.classList.contains('desc')){
+    if(['metro_quadrado','metro_quadrado_unitario','metro_linear'].includes(it.unidade) && !e.target.classList.contains('desc')){
       delete it.legacyTotal;
       updateMeasuredAmount(it);
       row.querySelector('.valor').value=it.unidade==='metro_linear'?it.preco_metro_linear:it.preco_m2;
@@ -1189,13 +1202,13 @@
       Object.assign(it,{unidade:'metro_linear',produto_id:product.id,largura_faixa_cm:product.largura_faixa_cm,
         preco_metro_linear:product.preco_padrao,comprimento_cm:it.comprimento_cm??''});
       updateMeasuredAmount(it); syncMeasuredRow(row,it);
-    }else if(product.unidade_venda==='metro_quadrado'){
+    }else if(['metro_quadrado','metro_quadrado_unitario'].includes(product.unidade_venda)){
       delete it.legacyTotal;
       delete it.valorTotal;
-      Object.assign(it,{unidade:'metro_quadrado',produto_id:product.id,preco_m2:product.preco_padrao,
+      Object.assign(it,{unidade:product.unidade_venda,produto_id:product.id,preco_m2:product.preco_padrao,
         preco_minimo:product.preco_minimo,largura_cm:it.largura_cm??'',altura_cm:it.altura_cm??''});
       syncMeasuredRow(row,it);
-    }else if(['metro_quadrado','metro_linear'].includes(it.unidade)){
+    }else if(['metro_quadrado','metro_quadrado_unitario','metro_linear'].includes(it.unidade)){
       delete it.unidade;delete it.produto_id;delete it.largura_cm;delete it.altura_cm;delete it.preco_m2;delete it.preco_minimo;delete it.valorTotal;delete it.legacyTotal;
       it.valor=Number(product.preco_padrao)||0;row.querySelector('.valor').value=it.valor;
       syncMeasuredRow(row,it);
@@ -1504,6 +1517,9 @@
       showToast('Informe medidas em cm, preço por m², mínimo e quantidade inteira de peças');
       return false;
     }
+    if(items.some(it=>it.unidade==='metro_quadrado_unitario' && (!(Number(it.largura_cm)>0) || !(Number(it.altura_cm)>0) || !(Number(it.preco_m2)>0) || !(Number(it.preco_minimo)>0) || !Number.isInteger(Number(it.qtd)) || Number(it.qtd)<=0))){
+      showToast('Informe medidas em cm, preço por m², mínimo por unidade e quantidade inteira de peças.');return false;
+    }
     if(els.tipo.value === 'Pedido' && !els.prazoEntrega.value){
       showToast('Informe a data de entrega do pedido');
       els.prazoEntrega.focus();
@@ -1638,8 +1654,8 @@
     const itemRows = doc.items.map((item,index)=>{
       const quantity = Number(item.qtd)||0;
       const unit = Number(item.valor)||0;
-      const measures=item.unidade==='metro_linear'?`<small>${escapeHtml(linearDescription(item))}</small>`:item.unidade==='metro_quadrado'?`<small>${escapeHtml(item.largura_cm)} × ${escapeHtml(item.altura_cm)} cm · ${fmt(item.preco_m2)} /m² · mínimo do item ${fmt(item.preco_minimo)}</small>`:'';
-      return `<tr><td>${index+1}</td><td>${escapeHtml(item.desc||'Item sem descrição')}${measures}</td><td>${quantity.toLocaleString('pt-BR',{maximumFractionDigits:2})}</td><td>${item.unidade==='metro_linear'?`${fmt(item.preco_metro_linear)}/m linear`:item.unidade==='metro_quadrado'?`${fmt(item.preco_m2)}/m²`:fmt(unit)}</td><td>${fmt(['metro_quadrado','metro_linear'].includes(item.unidade)&&item.valorTotal!=null?item.valorTotal:quantity*unit)}</td></tr>`;
+      const measures=item.unidade==='metro_linear'?`<small>${escapeHtml(linearDescription(item))}</small>`:item.unidade==='metro_quadrado_unitario'?`<small>Metro quadrado por unidade · ${escapeHtml(item.largura_cm)} × ${escapeHtml(item.altura_cm)} cm · ${fmt(item.preco_m2)} /m² · mínimo por unidade ${fmt(item.preco_minimo)}</small>`:item.unidade==='metro_quadrado'?`<small>${escapeHtml(item.largura_cm)} × ${escapeHtml(item.altura_cm)} cm · ${fmt(item.preco_m2)} /m² · mínimo do item ${fmt(item.preco_minimo)}</small>`:'';
+      return `<tr><td>${index+1}</td><td>${escapeHtml(item.desc||'Item sem descrição')}${measures}</td><td>${quantity.toLocaleString('pt-BR',{maximumFractionDigits:2})}</td><td>${item.unidade==='metro_linear'?`${fmt(item.preco_metro_linear)}/m linear`:item.unidade==='metro_quadrado_unitario'?fmt(unit):item.unidade==='metro_quadrado'?`${fmt(item.preco_m2)}/m²`:fmt(unit)}</td><td>${fmt(['metro_quadrado','metro_quadrado_unitario','metro_linear'].includes(item.unidade)&&item.valorTotal!=null?item.valorTotal:quantity*unit)}</td></tr>`;
     }).join('');
     const discount = (Number(doc.descReais)||0) + (Number(doc.subtotal)||0)*(Number(doc.descPerc)||0)/100;
     const receipt = document.getElementById('printReceipt');
@@ -1681,7 +1697,7 @@
   let catalogState = { resource:null, page:1, search:'', editing:null, categories:[] };
 
   const catalogNames = { clientes:'Clientes', produtos:'Produtos e serviços', categorias:'Categorias' };
-  const unitLabels = { unidade:'Unidade', metro:'Metro', metro_linear:'Metro linear', metro_quadrado:'Metro quadrado', centimetro:'Centímetro', pacote:'Pacote', servico:'Serviço' };
+  const unitLabels = { unidade:'Unidade', metro:'Metro', metro_linear:'Metro linear', metro_quadrado:'Metro quadrado', metro_quadrado_unitario:'Metro quadrado por unidade', centimetro:'Centímetro', pacote:'Pacote', servico:'Serviço' };
 
   function catalogField(name, label, type='text', full=false, extra=''){
     const cls = full ? 'field full' : 'field';
@@ -1745,7 +1761,8 @@
     });
     if(resource === 'produtos'){
       const syncProductUnit = ()=>{
-        const square = form.elements.unidade_venda.value === 'metro_quadrado';
+        const square = ['metro_quadrado','metro_quadrado_unitario'].includes(form.elements.unidade_venda.value);
+        const perUnit = form.elements.unidade_venda.value === 'metro_quadrado_unitario';
         const linear = form.elements.unidade_venda.value === 'metro_linear';
         const width = form.elements.largura_faixa_cm;
         width.closest('.field').hidden = !linear; width.disabled = !linear; width.required = linear;
@@ -1753,6 +1770,8 @@
         minimum.closest('.field').hidden = !square;
         minimum.disabled = !square;
         minimum.required = square;
+        minimum.closest('.field').querySelector('label').textContent=perUnit?'Preço mínimo por unidade (R$)':'Preço mínimo do item (R$)';
+        minimum.closest('.field').querySelector('small').textContent=perUnit?'Aplicado individualmente em cada unidade antes de multiplicar pela quantidade.':'Aplicado uma única vez ao total completo deste item.';
         form.querySelector('.standard-price-label').textContent = square ? 'Preço por m² (R$)' : linear ? 'Valor por metro linear (R$)' : 'Preço padrão (R$)';
       };
       form.elements.unidade_venda.addEventListener('change', syncProductUnit);
@@ -1824,7 +1843,8 @@
       <div class="catalog-card"><div class="catalog-head"><h2>Pedidos</h2><input class="catalog-search" id="orderSearch" placeholder="Número, cliente, telefone, vendedor ou status"></div><div id="orderList" class="catalog-list"></div></div>`;
     const form=document.getElementById('orderForm'), body=document.getElementById('orderItems');
     function syncOrderRow(row){
-      const square=row.querySelector('[name=unidade]').value==='metro_quadrado';
+      const unit=row.querySelector('[name=unidade]').value;
+      const square=['metro_quadrado','metro_quadrado_unitario'].includes(unit),perUnit=unit==='metro_quadrado_unitario';
       const linear=row.querySelector('[name=unidade]').value==='metro_linear';
       const selected=products.find(p=>p.id===row.querySelector('[name=produto_id]').value);
       const minimum=row.querySelector('[name=preco_minimo]');
@@ -1834,6 +1854,7 @@
       row.querySelector('[name=altura]').previousSibling.textContent=linear?'Comprimento (cm)':'Altura (cm)';
       if(linear&&selected) row.querySelector('[name=largura]').value=selected.largura_faixa_cm;
       row.querySelector('.order-price-label').textContent=square?'Preço por m² (R$)':linear?'Valor por metro linear (R$)':'Valor unitário (R$)';
+      minimum.closest('.field').querySelector('label').textContent=perUnit?'Preço mínimo por unidade (R$)':'Preço mínimo do item (R$)';
       row.querySelector('[name=quantidade]').step=square?'1':'0.01';
       for(const input of row.querySelectorAll('.order-measures input')) input.disabled=!(square||linear);
       minimum.disabled=!square;
@@ -1849,7 +1870,7 @@
     }
     function addItem(item={}){
       const row=document.createElement('div');row.className='catalog-form order-item';
-      row.innerHTML=`<div class="field full"><label>Produto cadastrado (opcional)</label><select name="produto_id"><option value="">Item personalizado</option>${products.map(p=>`<option value="${p.id}">${escapeHtml(p.nome)}</option>`).join('')}</select></div>${catalogField('descricao','Descrição')}${catalogField('quantidade','Quantidade de peças','number',false,'min="0.01" step="0.01" value="1"')}<div class="field"><label>Unidade</label><select name="unidade"><option value="unidade">Unidade</option><option value="metro_quadrado">Metro quadrado</option><option value="metro">Metro</option><option value="metro_linear">Metro linear</option><option value="servico">Serviço</option></select></div><div class="field"><label class="order-price-label">Valor unitário (R$)</label><input name="valor_unitario" type="number" min="0" step="0.01" value="0"></div><div class="order-measures full" hidden><input type="hidden" name="medida_unidade" value="cm">${catalogField('largura','Largura (cm)','number',false,'min="0.01" step="0.01" required')}${catalogField('altura','Altura (cm)','number',false,'min="0.01" step="0.01" required')}${catalogField('preco_minimo','Preço mínimo do item (R$)','number',false,'min="0.01" step="0.01" value="45" required')}</div><div class="field full order-item-total" aria-live="polite"></div><div class="field full"><button type="button" class="mini-btn danger">Remover item</button></div>`;
+      row.innerHTML=`<div class="field full"><label>Produto cadastrado (opcional)</label><select name="produto_id"><option value="">Item personalizado</option>${products.map(p=>`<option value="${p.id}">${escapeHtml(p.nome)}</option>`).join('')}</select></div>${catalogField('descricao','Descrição')}${catalogField('quantidade','Quantidade de peças','number',false,'min="0.01" step="0.01" value="1"')}<div class="field"><label>Unidade</label><select name="unidade"><option value="unidade">Unidade</option><option value="metro_quadrado">Metro quadrado</option><option value="metro_quadrado_unitario">Metro quadrado por unidade</option><option value="metro">Metro</option><option value="metro_linear">Metro linear</option><option value="servico">Serviço</option></select></div><div class="field"><label class="order-price-label">Valor unitário (R$)</label><input name="valor_unitario" type="number" min="0" step="0.01" value="0"></div><div class="order-measures full" hidden><input type="hidden" name="medida_unidade" value="cm">${catalogField('largura','Largura (cm)','number',false,'min="0.01" step="0.01" required')}${catalogField('altura','Altura (cm)','number',false,'min="0.01" step="0.01" required')}${catalogField('preco_minimo','Preço mínimo do item (R$)','number',false,'min="0.01" step="0.01" value="45" required')}</div><div class="field full order-item-total" aria-live="polite"></div><div class="field full"><button type="button" class="mini-btn danger">Remover item</button></div>`;
       body.append(row);
       const descriptionInput=row.querySelector('[name=descricao]');
       const fullDescription=document.createElement('small');
@@ -1876,11 +1897,13 @@
       let sub=0;
       [...body.children].forEach(row=>{
         const value=name=>Number(row.querySelector(`[name=${name}]`).value)||0;
-        const square=row.querySelector('[name=unidade]').value==='metro_quadrado';
+        const unit=row.querySelector('[name=unidade]').value, square=unit==='metro_quadrado',perUnit=unit==='metro_quadrado_unitario';
       const linear=row.querySelector('[name=unidade]').value==='metro_linear';
         const area=value('largura')*value('altura')/10000;
-        const amount=linear?window.linearMeterTotal(value('altura'),value('quantidade'),value('valor_unitario')):square?(area>0&&value('valor_unitario')>0&&value('quantidade')>0?Math.max(value('preco_minimo'),Math.round(area*value('quantidade')*value('valor_unitario')*100)/100):0):value('valor_unitario')*value('quantidade');sub+=amount;
-        row.querySelector('.order-item-total').textContent=square?
+        const unitPrice=perUnit&&area>0&&value('valor_unitario')>0?Math.max(value('preco_minimo'),Math.round((area*value('valor_unitario')+Number.EPSILON)*100)/100):0;
+        const amount=perUnit?Math.round(unitPrice*value('quantidade')*100)/100:linear?window.linearMeterTotal(value('altura'),value('quantidade'),value('valor_unitario')):square?(area>0&&value('valor_unitario')>0&&value('quantidade')>0?Math.max(value('preco_minimo'),Math.round(area*value('quantidade')*value('valor_unitario')*100)/100):0):value('valor_unitario')*value('quantidade');sub+=amount;
+        row.querySelector('.order-item-total').textContent=perUnit?
+          `${new Intl.NumberFormat('pt-BR',{maximumFractionDigits:4}).format(area)} m² por unidade · valor unitário ${fmt(unitPrice)} · ${value('quantidade')} unidades · total ${fmt(amount)}`:square?
           `Área total: ${new Intl.NumberFormat('pt-BR',{maximumFractionDigits:4}).format(area*value('quantidade'))} m² · ${fmt(amount)} no item`:
           `Total do item: ${fmt(amount)}`;
       });
@@ -1911,7 +1934,7 @@
             panel.scrollIntoView({block:'nearest'});return;
           }
           const popup=window.open('','_blank');if(!popup)return;
-          popup.document.write(`<h1>Pedido Nº ${escapeHtml(order.numero)}</h1><p>${escapeHtml(order.cliente_nome||'')}</p><p>Status: ${escapeHtml(order.status)}</p><table border="1"><tr><th>Descrição</th><th>Qtd</th><th>Total</th></tr>${order.itens.map(item=>`<tr><td>${escapeHtml(item.descricao)}${item.unidade==='metro_linear'?`<small>${escapeHtml(window.linearMeterMeasures(item))}</small>`:''}</td><td>${item.quantidade}</td><td>${fmt(item.valor_total)}</td></tr>`).join('')}</table><h2>Total ${fmt(order.total)} · Saldo ${fmt(order.saldo)}</h2><h3>Pagamentos</h3>${rows}`);
+          popup.document.write(`<h1>Pedido Nº ${escapeHtml(order.numero)}</h1><p>${escapeHtml(order.cliente_nome||'')}</p><p>Status: ${escapeHtml(order.status)}</p><table border="1"><tr><th>Descrição</th><th>Qtd</th><th>Total</th></tr>${order.itens.map(item=>`<tr><td>${escapeHtml(item.descricao)}${item.unidade==='metro_linear'?`<small>${escapeHtml(window.linearMeterMeasures(item))}</small>`:item.unidade==='metro_quadrado_unitario'?`<small>${escapeHtml(window.squareUnitMeasures(item))}</small>`:''}</td><td>${item.quantidade}</td><td>${fmt(item.valor_total)}</td></tr>`).join('')}</table><h2>Total ${fmt(order.total)} · Saldo ${fmt(order.saldo)}</h2><h3>Pagamentos</h3>${rows}`);
           popup.print();
         }catch(error){showToast(error.message||'Não foi possível abrir o pedido.')}
       };
@@ -1954,12 +1977,12 @@
 <script src="/assets/js/requested-dashboard.js?v=20261024-crm"></script>
 <script src="/assets/js/frontend-routes.js?v=20261011-budget-kanban"></script>
 <script src="/assets/js/app.js?v=20261013-menu"></script>
-<script src="/assets/js/navigation.js?v=20261020-1"></script>
+<script src="/assets/js/navigation.js?v=20261027-m2u"></script>
 <script src="/assets/js/document-summary.js"></script>
 <script src="/assets/js/dashboard-filter.js?v=20260928-1"></script>
 <script src="/assets/js/dashboard-status-update.js?v=20260929-1"></script>
 <script src="/assets/js/dashboard-documents.js?v=20261005-2"></script>
-<script src="/assets/js/production-documents.js?v=20261024-crm"></script>
+<script src="/assets/js/production-documents.js?v=20261027-m2u"></script>
 <script src="/assets/js/page-state.js"></script>
 <script src="/assets/js/users.js"></script>
 <script src="/assets/js/financeiro.js?v=20261011-2"></script>
@@ -1969,7 +1992,7 @@
 <script src="/assets/js/payment-entries.js?v=20260930-2"></script>
 <script src="/assets/js/quick-sales.js?v=20261027-1"></script>
 <script src="/assets/js/quick-sales-dashboard.js?v=20261005-1"></script>
-<script src="/assets/js/product-autocomplete.js?v=20261020-1"></script>
+<script src="/assets/js/product-autocomplete.js?v=20261027-m2u"></script>
 <script src="/assets/js/client-autocomplete.js?v=20261001-1"></script>
 <script src="/assets/js/document-pages.js?v=20261013-search"></script>
 <script src="/assets/js/dashboard-goal.js?v=20260929-1"></script>
@@ -1979,7 +2002,7 @@
 <script src="/assets/js/delivery-agenda.js?v=20261013-search"></script>
 <script src="/assets/js/dashboard-deliveries.js?v=20261013-1"></script>
 <script src="/assets/js/confirmed-date-picker.js?v=20260928-1"></script>
-<script src="/assets/js/order-detail.js?v=20261024-wa"></script>
+<script src="/assets/js/order-detail.js?v=20261027-m2u"></script>
 <script src="/assets/js/numeric-inputs.js?v=20260930-1"></script>
 <script src="/assets/js/product-import.js?v=20260929-2"></script>
 <script src="/assets/js/notifications.js?v=20261010-1"></script>

@@ -8,7 +8,7 @@ from math import isfinite
 from .client_credit import lock_sql, used
 from .database import database_connection
 from .errors import ValidationError
-from .pricing import square_meter_line_total, linear_meter_line_total, linear_snapshot
+from .pricing import square_meter_line_total, square_meter_unit_line_total, linear_meter_line_total, linear_snapshot
 from .quick_sales import PAYMENT_METHODS
 from .payments import FORMS
 from .payment_dates import local_today, payment_date
@@ -60,7 +60,7 @@ class OrderService:
    cols=['numero','cliente_id','loja_id','vendedor_id','origem_orcamento_id','data_pedido','prazo_entrega','status','subtotal','desconto_valor','desconto_percentual','total','valor_pago','saldo','forma_pagamento','quantidade_parcelas','data_vencimento','observacoes','criado_por','atualizado_em','cancelado_em','motivo_cancelamento']
    if new: c.execute('INSERT INTO pedidos (id,criado_em,'+','.join(cols)+') VALUES ('+','.join('?' for _ in range(len(cols)+2))+')',(id,now,*[values[x] for x in cols]))
    else: c.execute('UPDATE pedidos SET '+','.join(x+'=?' for x in cols)+' WHERE id=?',(*[values[x] for x in cols],id)); c.execute('DELETE FROM pedido_itens WHERE pedido_id=?',(id,))
-   for i,item in enumerate(items): c.execute('INSERT INTO pedido_itens (id,pedido_id,produto_id,descricao,quantidade,unidade,largura,altura,area,valor_unitario,valor_total,acabamento,observacoes,ordem,preco_minimo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(str(uuid4()),id,item['produto_id'],item['descricao'],item['quantidade'],item['unidade'],item['largura'],item['altura'],item['area'],item['valor_unitario'],item['valor_total'],item['acabamento'],item['observacoes'],i,item['preco_minimo']))
+   for i,item in enumerate(items): c.execute('INSERT INTO pedido_itens (id,pedido_id,produto_id,descricao,quantidade,unidade,largura,altura,area,valor_unitario,valor_total,acabamento,observacoes,ordem,preco_minimo,preco_m2) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(str(uuid4()),id,item['produto_id'],item['descricao'],item['quantidade'],item['unidade'],item['largura'],item['altura'],item['area'],item['valor_unitario'],item['valor_total'],item['acabamento'],item['observacoes'],i,item['preco_minimo'],item['preco_m2']))
    if not new:
     recorded=c.execute('SELECT COALESCE(SUM(valor),0) FROM pagamentos WHERE pedido_id=? AND cancelado_em IS NULL',(id,)).fetchone()[0]
     if float(old['valor_pago']) > float(recorded) + 0.005:
@@ -113,6 +113,7 @@ class OrderService:
    except: raise ValidationError('Quantidade ou valor unitário inválido.')
    if not isfinite(q) or not isfinite(v) or q<=0 or v<0 or not str(x.get('descricao','')).strip(): raise ValidationError('Itens precisam de descrição e quantidade positiva.')
    unit=str(x.get('unidade','unidade')); w=x.get('largura'); h=x.get('altura'); area=None
+   rate_m2=None
    if unit=='metro_linear':
     old = next((dict(entry) for entry in old_items if entry['id']==x.get('id')), None)
     if old is None and index<len(old_items): old=dict(old_items[index])
@@ -128,7 +129,12 @@ class OrderService:
     elif measure_unit!='m': raise ValidationError('Unidade das medidas inválida.')
     w=width_cm/100; minimum=None
     total=linear_meter_line_total(h*100,q,v)
-   elif unit=='metro_quadrado':
+   elif unit in ('metro_quadrado','metro_quadrado_unitario'):
+    per_unit=unit=='metro_quadrado_unitario'
+    if per_unit:
+     try: rate_m2=float(x.get('preco_m2') if x.get('preco_m2') is not None else v)
+     except (TypeError,ValueError):raise ValidationError('Informe o preço por metro quadrado.')
+     if not isfinite(rate_m2) or rate_m2<=0:raise ValidationError('Informe o preço por metro quadrado.')
     try: w=float(w); h=float(h)
     except: raise ValidationError('Informe largura e altura para metro quadrado.')
     if not isfinite(w) or not isfinite(h) or w<=0 or h<=0: raise ValidationError('Medidas devem ser positivas.')
@@ -141,23 +147,30 @@ class OrderService:
     if x.get('produto_id'):
      with database_connection(self.path) as connection:
       product=connection.execute('SELECT unidade_venda, preco_minimo FROM produtos WHERE id=?',(x['produto_id'],)).fetchone()
-     if not product or product['unidade_venda']!='metro_quadrado': raise ValidationError('Selecione um produto válido vendido por m².')
-     minimum=product['preco_minimo']
+     old=old_items[index] if index<len(old_items) else None
+     if per_unit and old and old['unidade']==unit and old['produto_id']==x['produto_id'] and old['preco_minimo'] is not None:
+      minimum=old['preco_minimo']
+     else:
+      if not product or product['unidade_venda']!=unit: raise ValidationError('Selecione um produto válido vendido por m².')
+      minimum=product['preco_minimo']
     else:
      try: minimum=float(x.get('preco_minimo') or 45)
      except (TypeError,ValueError): raise ValidationError('Preço mínimo do item inválido.')
     if not isfinite(minimum) or minimum<=0: raise ValidationError('Preço mínimo do item inválido.')
-    total=square_meter_line_total(area,q,v,minimum)
+    if per_unit:
+     v,total=square_meter_unit_line_total(area,q,rate_m2,minimum)
+    else:
+     total=square_meter_line_total(area,q,v,minimum)
     if index<len(old_items):
      old=old_items[index]
-     if (old['unidade']=='metro_quadrado' and old['produto_id']==(x.get('produto_id') or None)
+     if (old['unidade']==unit and old['produto_id']==(x.get('produto_id') or None)
          and old['quantidade']==q and old['largura']==w and old['altura']==h
-         and old['valor_unitario']==v
+         and old['valor_unitario']==v and (not per_unit or old['preco_m2']==rate_m2)
          and (x.get('produto_id') or old['preco_minimo'] in (None,minimum))):
       total=old['valor_total']
       minimum=old['preco_minimo'] or minimum
    else: minimum=None; total=round(q*v,2)
-   subtotal+=total; out.append({'produto_id':x.get('produto_id') or None,'descricao':str(x['descricao']).strip(),'quantidade':q,'unidade':unit,'largura':w,'altura':h,'area':area,'valor_unitario':v,'valor_total':total,'preco_minimo':minimum,'acabamento':str(x.get('acabamento','')),'observacoes':str(x.get('observacoes',''))})
+   subtotal+=total; out.append({'produto_id':x.get('produto_id') or None,'descricao':str(x['descricao']).strip(),'quantidade':q,'unidade':unit,'largura':w,'altura':h,'area':area,'valor_unitario':v,'valor_total':total,'preco_minimo':minimum,'preco_m2':rate_m2,'acabamento':str(x.get('acabamento','')),'observacoes':str(x.get('observacoes',''))})
   dv=max(0,float(d.get('desconto_valor',0) or 0)); dp=max(0,min(100,float(d.get('desconto_percentual',0) or 0))); total=max(0,subtotal-dv-subtotal*dp/100); paid=max(0,float(d.get('valor_pago',0) or 0))
   payment_method=str(d.get('forma_pagamento') or '').strip()
   if paid>0 and payment_method not in PAYMENT_METHODS | FORMS: raise ValidationError('Selecione uma forma de pagamento para o valor pago.')

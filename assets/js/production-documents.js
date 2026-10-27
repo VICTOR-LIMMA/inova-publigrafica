@@ -153,6 +153,7 @@
       const items = (detail.itens || []).map(item =>
         '<li><span>' + escapeHtml(item.descricao) + ' · ' + escapeHtml(item.quantidade) +
         (item.unidade === 'metro_linear' ? '<small>' + escapeHtml(window.linearMeterMeasures(item)) + '</small>' : '') +
+        (item.unidade === 'metro_quadrado_unitario' ? '<small>' + escapeHtml(window.squareUnitMeasures(item)) + '</small>' : '') +
         '</span><strong>' + money(item.valor_total) + '</strong></li>').join('');
       const history = (detail.historico || []).map(entry =>
         '<li>' + dateTimeBR(entry.criado_em) + ' · ' + escapeHtml(entry.acao || '') +

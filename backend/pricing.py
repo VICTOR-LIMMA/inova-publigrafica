@@ -10,6 +10,15 @@ def square_meter_line_total(area_m2: float, quantity: float, price_per_m2: float
     return float(max(Decimal(str(minimum_price)), calculated))
 
 
+def square_meter_unit_line_total(area_m2: float, quantity: float, price_per_m2: float, minimum_price: float) -> tuple[float, float]:
+    """Aplica o mínimo à peça antes da quantidade; arredonda uma peça em centavos."""
+    calculated = (Decimal(str(area_m2)) * Decimal(str(price_per_m2))).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP,
+    )
+    unit = max(Decimal(str(minimum_price)), calculated).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return float(unit), float((unit * Decimal(str(quantity))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
 
 def linear_meter_line_total(length_cm, quantity, price_per_meter):
     """Largura é informação da faixa; quantidade entra uma única vez."""
