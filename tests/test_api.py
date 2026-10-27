@@ -514,6 +514,81 @@ class ApiTestCase(unittest.TestCase):
             }]})
         self.assertEqual(error.exception.code, 400)
 
+    def test_metro_quadrado_por_unidade_cadastro_pedido_e_edicao(self):
+        _, category = self.request('/api/categorias', 'POST', {'nome': 'Impressão por peça'})
+        _, product = self.request('/api/produtos', 'POST', {
+            'categoria_id': category['id'], 'nome': 'Adesivo por unidade',
+            'unidade_venda': 'metro_quadrado_unitario', 'preco_padrao': 100,
+            'preco_minimo': 69.90, 'permite_medida': True,
+        })
+        self.assertEqual((product['unidade_venda'], product['preco_minimo']), ('metro_quadrado_unitario', 69.9))
+        _, reopened = self.request(f"/api/produtos/{product['id']}")
+        self.assertEqual(reopened['preco_minimo'], 69.9)
+        payload = {'itens': [{'produto_id': product['id'], 'descricao': product['nome'],
+                              'quantidade': 1, 'unidade': 'metro_quadrado_unitario',
+                              'largura': 40, 'altura': 60, 'medida_unidade': 'cm',
+                              'valor_unitario': 100, 'preco_minimo': 1}]}
+        _, order = self.request('/api/pedidos', 'POST', payload)
+        self.assertEqual((order['itens'][0]['valor_unitario'], order['itens'][0]['valor_total'],
+                          order['itens'][0]['preco_m2'], order['total']), (69.9, 69.9, 100, 69.9))
+        payload['itens'][0]['quantidade'] = 10
+        _, edited = self.request(f"/api/pedidos/{order['id']}", 'PUT', payload)
+        self.assertEqual((edited['itens'][0]['valor_unitario'], edited['itens'][0]['valor_total'],
+                          edited['total']), (69.9, 699, 699))
+        # A edição a partir do próprio retorno usa o preço por m² salvo, não o valor final da peça.
+        edited['itens'][0]['quantidade'] = 2
+        _, reopened_order = self.request(f"/api/pedidos/{order['id']}", 'PUT', edited)
+        self.assertEqual((reopened_order['itens'][0]['valor_unitario'], reopened_order['total']), (69.9, 139.8))
+        product['preco_minimo'] = 90
+        self.request(f"/api/produtos/{product['id']}", 'PUT', product)
+        reopened_order['itens'][0]['quantidade'] = 3
+        _, historical = self.request(f"/api/pedidos/{order['id']}", 'PUT', reopened_order)
+        self.assertEqual((historical['itens'][0]['preco_minimo'], historical['total']), (69.9, 209.7))
+
+    def test_metro_quadrado_por_unidade_orcamento_conversao_e_minimo(self):
+        _, category = self.request('/api/categorias', 'POST', {'nome': 'Medidas'})
+        _, product = self.request('/api/produtos', 'POST', {
+            'categoria_id': category['id'], 'nome': 'Peça sob medida',
+            'unidade_venda': 'metro_quadrado_unitario', 'preco_padrao': 100,
+            'preco_minimo': 69.9,
+        })
+        budget = self.document('orcamento-m2-por-unidade')
+        budget.update({'tipo': 'Orçamento', 'items': [{
+            'desc': product['nome'], 'produto_id': product['id'],
+            'qtd': 10, 'valor': 1, 'unidade': 'metro_quadrado_unitario',
+            'largura_cm': 40, 'altura_cm': 60, 'preco_m2': 100, 'preco_minimo': 1,
+        }]})
+        _, saved = self.request('/api/documentos', 'POST', budget)
+        self.assertEqual((saved['items'][0]['valor'], saved['items'][0]['valorTotal'], saved['total']), (69.9, 699, 699))
+        self.assertEqual(saved['items'][0]['preco_minimo'], 69.9)
+        _, documents = self.request('/api/documentos')
+        reopened = next(entry for entry in documents if entry['id'] == 'orcamento-m2-por-unidade')
+        self.assertEqual((reopened['items'][0]['unidade'], reopened['items'][0]['largura_cm'],
+                          reopened['items'][0]['altura_cm'], reopened['items'][0]['preco_m2']),
+                         ('metro_quadrado_unitario', 40, 60, 100))
+        converted = dict(reopened, tipo='Pedido', prazoEntrega=(date.today() + timedelta(days=2)).isoformat())
+        _, order = self.request('/api/documentos/orcamento-m2-por-unidade/converter-pedido', 'POST', converted)
+        self.assertEqual((order['items'][0]['valor'], order['items'][0]['valorTotal'], order['total']), (69.9, 699, 699))
+        order['items'][0]['qtd'] = 1
+        _, edited = self.request('/api/documentos', 'POST', order)
+        self.assertEqual((edited['items'][0]['valor'], edited['total']), (69.9, 69.9))
+        order['items'][0]['largura_cm'] = 100
+        order['items'][0]['altura_cm'] = 100
+        _, larger = self.request('/api/documentos', 'POST', order)
+        self.assertEqual((larger['items'][0]['valor'], larger['total']), (100, 100))
+
+    def test_importacao_metro_quadrado_por_unidade(self):
+        _, category = self.request('/api/categorias', 'POST', {'nome': 'Importados'})
+        _, result = self.request('/api/produtos/importar', 'POST', {'linhas': [{
+            'categoria': category['nome'], 'nome': 'Impressão importada',
+            'unidade_venda': 'Metro quadrado por unidade', 'preco_padrao': 100,
+            'preco_minimo': 69.9,
+        }]})
+        self.assertEqual(result['importados'], 1)
+        _, listing = self.request('/api/produtos?busca=importada')
+        self.assertEqual((listing['dados'][0]['unidade_venda'], listing['dados'][0]['preco_minimo']),
+                         ('metro_quadrado_unitario', 69.9))
+
     def test_adesivos_pequenos_somam_area_antes_do_minimo(self):
         _, category = self.request('/api/categorias', 'POST', {'nome': 'Adesivos'})
         _, product = self.request('/api/produtos', 'POST', {
@@ -1838,6 +1913,23 @@ class ApiTestCase(unittest.TestCase):
 
 
 class MigrationTestCase(unittest.TestCase):
+    def test_migracao_m2_unitario_preserva_produtos_antigos_e_reverte_sem_uso(self):
+        from backend.migrations import square_meter_unit_v021
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'catalogo.db'
+            initialize(path)
+            with sqlite3.connect(path) as connection:
+                connection.execute("INSERT INTO categorias (id,nome) VALUES ('c','Categoria')")
+                connection.execute("INSERT INTO produtos (id,categoria_id,nome,unidade_venda,preco_padrao,preco_minimo) VALUES ('antigo','c','Produto antigo','metro_quadrado',100,69.9)")
+                connection.execute("INSERT INTO produtos (id,categoria_id,nome,unidade_venda,preco_padrao,preco_minimo) VALUES ('novo','c','Produto novo','metro_quadrado_unitario',100,69.9)")
+                self.assertEqual(connection.execute('PRAGMA foreign_key_check').fetchall(), [])
+                with self.assertRaises(ValueError):
+                    square_meter_unit_v021.downgrade(connection)
+                connection.execute("DELETE FROM produtos WHERE id='novo'")
+                connection.execute('PRAGMA foreign_keys=OFF')
+                square_meter_unit_v021.downgrade(connection)
+                self.assertEqual(connection.execute("SELECT id, unidade_venda, preco_minimo FROM produtos WHERE id='antigo'").fetchone(),
+                                 ('antigo', 'metro_quadrado', 69.9))
     def test_migracao_inicia_apos_maior_numero_existente(self):
         with tempfile.TemporaryDirectory() as directory:
             database_path = Path(directory) / "legado.db"

@@ -42,16 +42,17 @@
  // Mesma regra de valor da cópia existente: medidas usam o subtotal salvo.
  function lineTotal(i){
   if(i.valor_total!=null)return Number(i.valor_total)||0;
-  return ['metro_quadrado','metro_linear'].includes(i.unidade)&&i.valorTotal!=null&&Number.isFinite(Number(i.valorTotal))
+  return ['metro_quadrado','metro_quadrado_unitario','metro_linear'].includes(i.unidade)&&i.valorTotal!=null&&Number.isFinite(Number(i.valorTotal))
    ?Number(i.valorTotal):(Number(i.qtd??i.quantidade)||0)*(Number(i.valor??i.valor_unitario)||0);
  }
  function itemLines(d,prices=false,omitZero=prices){
   return (d?.items||d?.itens||[]).filter(i=>!omitZero||Math.round(lineTotal(i)*100)>0).map(i=>{
    const description=clean(i.desc||i.descricao||i.nome)||'Item sem descrição';
-   const w=i.unidade==='metro_linear'?i.largura_faixa_cm:i.largura_cm;
-   const h=i.unidade==='metro_linear'?i.comprimento_cm:i.altura_cm;
+   const structured=i.unidade==='metro_quadrado_unitario'&&i.largura_cm==null&&i.largura!=null;
+   const w=structured?Number(i.largura)*100:i.unidade==='metro_linear'?i.largura_faixa_cm:i.largura_cm;
+   const h=structured?Number(i.altura)*100:i.unidade==='metro_linear'?i.comprimento_cm:i.altura_cm;
    const measures=Number(w)>0&&Number(h)>0?`${decimal(w)} × ${decimal(h)} cm`:'';
-   return `• ${decimal(i.qtd??i.quantidade)}x ${description}${measures?' — '+measures:''}${prices&&Math.round(lineTotal(i)*100)>0?' — '+money(lineTotal(i)):''}`;
+   return `• ${decimal(i.qtd??i.quantidade)}x ${description}${i.unidade==='metro_quadrado_unitario'?' — Metro quadrado por unidade':''}${measures?' — '+measures:''}${prices&&Math.round(lineTotal(i)*100)>0?' — '+money(lineTotal(i)):''}`;
   }).join('\n');
  }
  const models={budget:'Enviar orçamento',followup1:'Cobrar retorno — 1 dia útil',followup3:'Cobrar retorno — 3 dias úteis',followup5:'Cobrar retorno — 5 dias úteis',info:'Informações do pedido',ready:'Pedido pronto',quick:'Mensagem rápida'};
@@ -66,9 +67,11 @@
  const paymentOptions=['Cartão de Débito','Cartão de Crédito','Pix','Dinheiro','Transferência','Boleto','Link de pagamento','Outro'];
  function publicItems(d,prices,measures=false,omitZero=false){
   return (d?.items||d?.itens||[]).filter(i=>i&&clean(i.desc||i.descricao||i.nome)&&(!omitZero||Math.round(lineTotal(i)*100)>0)).map(i=>{
-   const w=i.unidade==='metro_linear'?i.largura_faixa_cm:i.largura_cm,h=i.unidade==='metro_linear'?i.comprimento_cm:i.altura_cm;
+   const structured=i.unidade==='metro_quadrado_unitario'&&i.largura_cm==null&&i.largura!=null;
+   const w=structured?Number(i.largura)*100:i.unidade==='metro_linear'?i.largura_faixa_cm:i.largura_cm;
+   const h=structured?Number(i.altura)*100:i.unidade==='metro_linear'?i.comprimento_cm:i.altura_cm;
    const size=measures&&Number(w)>0&&Number(h)>0?` (${decimal(w)} × ${decimal(h)} cm)`:'';
-   return `📌 ${decimal(i.qtd??i.quantidade)}x ${clean(i.desc||i.descricao||i.nome)}${size}${prices?' — '+money(lineTotal(i)):''}`;
+   return `📌 ${decimal(i.qtd??i.quantidade)}x ${clean(i.desc||i.descricao||i.nome)}${i.unidade==='metro_quadrado_unitario'?' — Metro quadrado por unidade':''}${size}${prices?' — '+money(lineTotal(i)):''}`;
   }).join('\n');
  }
  function greeting(client,emoji){

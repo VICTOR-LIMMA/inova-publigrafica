@@ -58,7 +58,7 @@
 
     const product = productsByName.get(normalized(description.value));
     description.dispatchEvent(new CustomEvent('publigraf:product-selected', { bubbles: true, detail: product || null }));
-    if (!product || ['metro_quadrado','metro_linear'].includes(product.unidade_venda)) return;
+    if (!product || ['metro_quadrado','metro_quadrado_unitario','metro_linear'].includes(product.unidade_venda)) return;
 
     const price = description.closest('tr')?.querySelector('.valor');
     const standardPrice = Number(product.preco_padrao);

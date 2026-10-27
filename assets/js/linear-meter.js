@@ -1,6 +1,7 @@
 /* Multiplicação decimal exata; arredondamento monetário apenas no subtotal. */
 (function () {
   window.linearMeterMeasures = item => `Metro linear · faixa ${Number(item.largura)*100} × ${Number(item.altura)*100} cm · ${Number(item.valor_unitario).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} /m linear`;
+  window.squareUnitMeasures = item => `Metro quadrado por unidade · ${Number(item.largura)*100} × ${Number(item.altura)*100} cm · ${Number(item.preco_m2).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} /m² · mínimo por unidade ${Number(item.preco_minimo).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} · valor unitário ${Number(item.valor_unitario).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`;
   function decimal(value) {
     const text = String(value).toLowerCase();
     const [mantissa, exponent = '0'] = text.split('e');

@@ -15,7 +15,7 @@ from .client_credit import used, lock_sql
 from .database import database_connection
 from .errors import ValidationError
 from .sequences import SequenceService
-from .pricing import square_meter_line_total, linear_meter_line_total, linear_snapshot
+from .pricing import square_meter_line_total, square_meter_unit_line_total, linear_meter_line_total, linear_snapshot
 from .quick_sales import PAYMENT_METHODS
 
 REJECTION_REASONS = {
@@ -285,7 +285,7 @@ class RecordService:
     def _apply_square_meter_pricing(self, connection, document: dict[str, Any], previous: dict[str, Any] | None = None) -> None:
         items = document.get("items")
         if not isinstance(items, list) or not any(
-            isinstance(item, dict) and item.get("unidade") in {"metro_quadrado", "metro_linear"} for item in items
+            isinstance(item, dict) and item.get("unidade") in {"metro_quadrado", "metro_quadrado_unitario", "metro_linear"} for item in items
         ):
             return
 
@@ -317,7 +317,8 @@ class RecordService:
                 item["valorTotal"] = linear_meter_line_total(length, quantity, rate)
                 item["valor"] = item["valorTotal"] / quantity
                 subtotal += item["valorTotal"]
-            elif item.get("unidade") == "metro_quadrado":
+            elif item.get("unidade") in {"metro_quadrado", "metro_quadrado_unitario"}:
+                per_unit = item["unidade"] == "metro_quadrado_unitario"
                 try:
                     width = float(item.get("largura_cm"))
                     height = float(item.get("altura_cm"))
@@ -327,11 +328,15 @@ class RecordService:
                 if (not all(math.isfinite(value) and value > 0 for value in (width, height, rate))
                     or not quantity.is_integer()):
                     raise ValidationError("Informe medidas, preço por m² e quantidade inteira de peças.")
-                if item.get("produto_id"):
+                previous_item = old_items[index] if index < len(old_items) and isinstance(old_items[index], dict) else None
+                same_product = previous_item and previous_item.get('unidade') == item['unidade'] and previous_item.get('produto_id') == item.get('produto_id')
+                if item.get("produto_id") and same_product and previous_item.get('preco_minimo') is not None:
+                    minimum = float(previous_item['preco_minimo'])
+                elif item.get("produto_id"):
                     product = connection.execute(
                         "SELECT unidade_venda, preco_minimo FROM produtos WHERE id = ?", (item["produto_id"],)
                     ).fetchone()
-                    if product is None or product["unidade_venda"] != "metro_quadrado":
+                    if product is None or product["unidade_venda"] != item["unidade"]:
                         raise ValidationError("Selecione um produto válido vendido por m².")
                     minimum = product["preco_minimo"]
                 else:
@@ -341,10 +346,9 @@ class RecordService:
                         raise ValidationError("Preço mínimo do item inválido.") from error
                 if not math.isfinite(minimum) or minimum <= 0:
                     raise ValidationError("Preço mínimo do item inválido.")
-                previous_item = old_items[index] if index < len(old_items) and isinstance(old_items[index], dict) else None
                 unchanged = previous_item is not None and all(
                     str(item.get(key, "")) == str(previous_item.get(key, ""))
-                    for key in ("produto_id", "qtd", "largura_cm", "altura_cm", "preco_m2", "preco_minimo")
+                    for key in ("unidade", "produto_id", "qtd", "largura_cm", "altura_cm", "preco_m2", "preco_minimo")
                 )
                 if unchanged:
                     try:
@@ -356,10 +360,13 @@ class RecordService:
                         if unchanged:
                             minimum = float(previous_item.get("preco_minimo") or minimum)
                 if not unchanged:
-                    line_total = square_meter_line_total(width * height / 10000, quantity, rate, minimum)
+                    if per_unit:
+                        unit_price, line_total = square_meter_unit_line_total(width * height / 10000, quantity, rate, minimum)
+                    else:
+                        line_total = square_meter_line_total(width * height / 10000, quantity, rate, minimum)
                 item["preco_minimo"] = minimum
                 item["valorTotal"] = line_total
-                item["valor"] = line_total / quantity
+                item["valor"] = unit_price if per_unit and not unchanged else line_total / quantity
                 subtotal += line_total
             else:
                 subtotal += quantity * price
