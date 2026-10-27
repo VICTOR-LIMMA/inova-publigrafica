@@ -63,7 +63,7 @@
     host.innerHTML='<div class="loading-state">Carregando vendas rápidas...</div>';
     try{
       const sales=await request('/api/vendas-rapidas');
-      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Valor da venda <b>${money(sale.valor_vendido)}</b></span>${Number(sale.saldo)>0?`<span>Pago <b>${money(sale.valor_pago)}</b></span><span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions">${sale.cancelado_em?'':`<button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>`}${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
+      host.innerHTML=sales.length?`<div class="quick-sales-list">${sales.map(sale=>`<article class="quick-sale-row${sale.cancelado_em?' quick-sale-cancelled':''}"><div class="quick-sale-main"><strong>${escape(sale.descricao)}</strong><small>${escape(String(sale.data_venda||'').split('-').reverse().join('/'))} · ${escape(sale.cliente_nome||'Cliente Balcão')} · ${escape(sale.vendedor)}${sale.cancelado_em?' · VENDA CANCELADA':''}</small></div><div class="quick-sale-values"><span>Subtotal <b>${money(sale.subtotal_bruto??sale.valor_vendido)}</b></span><span>Desconto <b>− ${money(sale.desconto_valor||0)}</b></span><span>${Number(sale.saldo)>0?'Total da venda':'Total pago'} <b>${money(sale.valor_vendido)}</b></span><span>Forma de pagamento <b>${escape(sale.forma_pagamento||'Não registrada')}</b></span>${Number(sale.saldo)>0?`<span>Recebido <b>${money(sale.valor_pago)}</b></span><span>Pendente <b>${money(sale.saldo)}</b></span>`:''}</div><div class="quick-sale-actions">${sale.cancelado_em?'':`<button class="mini-btn" data-payments-quick="${escape(sale.id)}">Pagamentos</button>`}${!sale.cancelado_em&&Number(sale.saldo)>0?`<button class="mini-btn" data-receive-quick="${escape(sale.id)}">Receber</button>`:''}${!sale.cancelado_em?`<button class="mini-btn danger" data-cancel-quick="${escape(sale.id)}">Cancelar venda</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty-state">Nenhuma venda rápida registrada.</div>';
     }catch(error){host.innerHTML=`<div class="empty-state">${escape(error.message)}</div>`}
   }
   function actionPanel(host, content){
@@ -240,7 +240,7 @@
             <div id="quickCart" aria-live="polite"><p class="quick-cart-empty">Pesquise e selecione um produto para começar.</p></div>
           </section>
           <section class="catalog-card quick-pos-checkout"><h3>Resumo da venda</h3><p id="quickItemsCount">Nenhum produto selecionado</p>
-            <div class="quick-pos-total"><span>Total da venda</span><strong id="quickTotal">R$ 0,00</strong></div>
+            <div class="quick-pos-amounts"><div><span>Subtotal dos produtos</span><strong id="quickSubtotal">R$ 0,00</strong></div><label for="quickDiscount">Desconto em R$</label><input id="quickDiscount" name="desconto_valor" class="form-control" type="text" inputmode="decimal" placeholder="R$ 0,00" autocomplete="off"><p id="quickDiscountError" role="alert" hidden></p><div class="quick-pos-total"><span>Total da venda</span><strong id="quickTotal">R$ 0,00</strong></div></div>
             <span class="quick-payment-title">Forma de pagamento</span><input type="hidden" id="quickMethod" name="forma_pagamento" value=""><div class="quick-payment-grid" role="group" aria-label="Forma de pagamento">${paymentButtons()}</div>
             <p id="quickPaymentHint" class="quick-payment-hint">Selecione uma forma de pagamento para finalizar.</p>
             <input type="hidden" name="loja" value="Loja G1">
@@ -261,10 +261,22 @@
     const search=document.getElementById('quickSearch'),suggestions=document.getElementById('quickSuggestions'),hint=document.getElementById('quickCatalogHint'),cartHost=document.getElementById('quickCart');
     const notFound=document.getElementById('quickNotFound'),methodInput=document.getElementById('quickMethod'),finish=document.getElementById('quickFinish');
     const unitPrice=document.getElementById('quickUnitPrice'),productAction=document.getElementById('quickProductAction');
+    const discountInput=document.getElementById('quickDiscount'),discountError=document.getElementById('quickDiscountError');
     const cart=new Map();let catalog=[],matches=[],selected=-1,busy=false,catalogReady=false,chosenProduct=null,registering=false,quickCategory=null;
     function totalCents(){return [...cart.values()].reduce((sum,item)=>sum+item.quantity*cents(item.product.preco_padrao),0)}
     function validCart(){return cart.size>0&&[...cart.values()].every(({product,quantity})=>Number.isSafeInteger(quantity)&&quantity>0&&cents(product.preco_padrao)>0)}
-    function updateFinish(){finish.disabled=busy||!validCart()||!methodInput.value;document.getElementById('quickPaymentHint').hidden=Boolean(methodInput.value)}
+    function discountCents(){if(!discountInput.value.trim())return 0;const amount=parsePrice(discountInput.value);return Number.isFinite(amount)?cents(amount):NaN}
+    function updateFinish(){
+      const subtotal=totalCents(),discount=discountCents(),valid=Number.isSafeInteger(discount)&&discount>=0&&(discount===0||subtotal>discount);
+      discountError.textContent=!valid?'O desconto deve ser válido, não negativo e menor que o subtotal dos produtos.':'';
+      discountError.hidden=valid;
+      document.getElementById('quickSubtotal').textContent=money(subtotal/100);
+      document.getElementById('quickTotal').textContent=money(Math.max(0,(subtotal-(Number.isFinite(discount)?discount:0))/100));
+      finish.disabled=busy||!validCart()||!methodInput.value||!valid;
+      document.getElementById('quickPaymentHint').hidden=Boolean(methodInput.value);
+    }
+    discountInput.oninput=updateFinish;
+    discountInput.onblur=()=>{const amount=parsePrice(discountInput.value);if(discountInput.value.trim()&&Number.isFinite(amount)&&amount>=0)discountInput.value=priceText(amount)};
     form.querySelector('.quick-payment-grid').onclick=event=>{
       const option=event.target.closest('[data-method]');if(!option||busy)return;
       methodInput.value=option.dataset.method;
@@ -273,7 +285,6 @@
     };
     function renderCart(){
       cartHost.innerHTML=cart.size?[...cart.values()].map(({product,quantity})=>`<div class="quick-cart-row" data-product-id="${escape(product.id)}"><div data-label="Produto"><strong>${escape(product.nome)}</strong><small>${escape(product.categoria_nome||'')}</small></div><div data-label="Quantidade" class="quick-quantity"><button type="button" data-qty="-1" aria-label="Diminuir quantidade de ${escape(product.nome)}">−</button><input type="number" min="1" step="1" value="${quantity}" aria-label="Quantidade de ${escape(product.nome)}"><button type="button" data-qty="1" aria-label="Aumentar quantidade de ${escape(product.nome)}">+</button></div><span data-label="Valor unitário">${money(product.preco_padrao)}</span><strong data-label="Subtotal">${money(quantity*cents(product.preco_padrao)/100)}</strong><button type="button" class="mini-btn danger" data-remove aria-label="Remover ${escape(product.nome)}">Remover</button></div>`).join(''):'<p class="quick-cart-empty">Pesquise e selecione um produto para começar.</p>';
-      document.getElementById('quickTotal').textContent=money(totalCents()/100);
       const count=[...cart.values()].reduce((sum,item)=>sum+item.quantity,0);
       document.getElementById('quickItemsCount').textContent=cart.size?`${count} ${count===1?'item':'itens'} em ${cart.size} ${cart.size===1?'produto':'produtos'}`:'Nenhum produto selecionado';
       updateFinish();
@@ -348,20 +359,24 @@
       if(busy)return;const button=document.getElementById('quickFinish'),feedback=document.getElementById('quickSaleFeedback');
       try{
         if(!validCart()||totalCents()<=0)throw Error('Selecione produtos válidos para a venda.');
+        const discount=discountCents();
+        if(!Number.isSafeInteger(discount)||discount<0||discount>=totalCents())throw Error('O desconto deve ser válido e menor que o subtotal dos produtos.');
         const data=Object.fromEntries(new FormData(form));
         if(!data.forma_pagamento)throw Error('Selecione uma forma de pagamento para finalizar.');
         busy=true;updateFinish();button.textContent='Finalizando...';feedback.hidden=true;
         data.cliente_id=selectedClient.id;
         data.cliente_nome=selectedClient.nome;
-        data.valor_vendido=(totalCents()/100).toFixed(2);
-        data.descricao=[...cart.values()].map(({product,quantity})=>`${product.nome} (Quantidade: ${quantity})`).join(' • ');
+        data.subtotal_bruto=(totalCents()/100).toFixed(2);
+        data.desconto_valor=(discount/100).toFixed(2);
+        data.valor_vendido=((totalCents()-discount)/100).toFixed(2);
+        data.itens=[...cart.values()].map(({product,quantity})=>({produto_id:product.id,quantidade:quantity}));
         await request('/api/vendas-rapidas',{method:'POST',body:JSON.stringify(data)});
         toast('Venda rápida finalizada.');form.reset();cart.clear();renderCart();
         form.querySelectorAll('[data-method]').forEach(option=>option.setAttribute('aria-pressed','false'));
         methodInput.value='';updateFinish();
         selectedClient={id:null,nome:'Cliente Balcão'};
         showSelections();
-        search.value='';closeSuggestions();search.focus();
+        search.value='';discountInput.value='';closeSuggestions();search.focus();
         document.dispatchEvent(new Event('publigraf:quick-sales-changed'));await renderList(list);
       }catch(error){feedback.textContent=error.message;feedback.hidden=false;toast(error.message)}finally{busy=false;button.textContent='Finalizar venda';updateFinish()}
     };

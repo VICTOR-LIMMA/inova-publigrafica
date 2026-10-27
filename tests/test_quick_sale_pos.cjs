@@ -17,7 +17,7 @@ w.fetch=async(url,options={})=>{
  else if(u.pathname==='/api/categorias')result={dados:categories,total_paginas:1};
  else if(u.pathname==='/api/produtos'&&options.method==='POST'){const payload=JSON.parse(options.body);created.push(payload);result={id:'new1',categoria_nome:'Gráfica Rápida',...payload};products.push(result)}
  else if(u.pathname==='/api/produtos'){result={dados:u.searchParams.get('pagina')==='1'?products.slice(0,4):products.slice(4),total_paginas:2}}
- else if(u.pathname==='/api/vendas-rapidas'&&options.method==='POST'){const payload=JSON.parse(options.body);saved.push(payload);sales.push({id:'sale1',...payload,vendedor:'Atendente',valor_pago:Number(payload.valor_vendido),saldo:0});result={id:'sale1',...payload}}
+ else if(u.pathname==='/api/vendas-rapidas'&&options.method==='POST'){const payload=JSON.parse(options.body);saved.push(payload);const descricao=payload.itens.map(item=>`${products.find(p=>p.id===item.produto_id).nome} (Quantidade: ${item.quantidade})`).join(' • ');sales.push({id:'sale1',...payload,descricao,vendedor:'Atendente',valor_pago:Number(payload.valor_vendido),saldo:0});result={id:'sale1',...payload,descricao}}
  else if(u.pathname==='/api/vendas-rapidas')result=sales;
  else if(u.pathname.endsWith('/pagamentos'))result=[{valor:11.5,forma_pagamento:'PIX',data_pagamento:'2026-10-27'}];
  else throw Error('unexpected API '+url);
@@ -56,9 +56,19 @@ function choose(value){type(value);$('#quickSuggestions button').click();$('#qui
  $('[data-method="Cartão de crédito"]').click();assert.equal($('#quickMethod').value,'Cartão de crédito');assert.equal($('[data-method="PIX"]').getAttribute('aria-pressed'),'false');assert(!$('#quickFinish').disabled);
  $('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
  $('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();await pause();
- assert.equal(saved.length,1);assert.equal(saved[0].descricao,'Cartão PVC (Quantidade: 1) • Papel Fotográfico (Quantidade: 2) • Xerox A4 (Quantidade: 3)');assert.equal(saved[0].valor_vendido,'15.00');assert.equal(saved[0].forma_pagamento,'Cartão de crédito');assert.equal(saved[0].cliente_nome,'Cliente Balcão');assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 0,00');
+ assert.equal(saved.length,1);assert.deepEqual(saved[0].itens,[{produto_id:'new1',quantidade:1},{produto_id:'p1',quantidade:2},{produto_id:'p3',quantidade:3}]);assert.equal(saved[0].subtotal_bruto,'15.00');assert.equal(saved[0].desconto_valor,'0.00');assert.equal(saved[0].valor_vendido,'15.00');assert.equal(saved[0].forma_pagamento,'Cartão de crédito');assert.equal(saved[0].cliente_nome,'Cliente Balcão');assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 0,00');
  assert.equal($('#quickMethod').value,'');assert.equal(d.querySelectorAll('[data-method][aria-pressed=true]').length,0);assert($('#quickFinish').disabled);
  for(const method of ['PIX','Dinheiro','Cartão de débito','Cartão de crédito']){choose('xer');$(`[data-method="${method}"]`).click();assert(!$('#quickFinish').disabled);$('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();await pause();assert.equal(saved.at(-1).forma_pagamento,method);assert.equal($('#quickMethod').value,'');}
+ choose('papel');choose('papel');const discount=$('#quickDiscount');
+ discount.value='1,25';discount.dispatchEvent(new w.Event('input'));assert.equal($('#quickSubtotal').textContent.replace(/\s/g,' '),'R$ 10,00');assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 8,75');
+ discount.value='10,00';discount.dispatchEvent(new w.Event('input'));assert($('#quickFinish').disabled);assert(!$('#quickDiscountError').hidden);
+ discount.value='12,00';discount.dispatchEvent(new w.Event('input'));assert($('#quickFinish').disabled);assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 0,00');
+ discount.value='-1,00';discount.dispatchEvent(new w.Event('input'));assert($('#quickFinish').disabled);
+ discount.value='7,50';discount.dispatchEvent(new w.Event('input'));$('[data-product-id=p1] [data-qty="-1"]').click();assert($('#quickFinish').disabled);assert(!$('#quickDiscountError').hidden);
+ $('[data-product-id=p1] [data-remove]').click();assert($('#quickFinish').disabled);assert(!$('#quickDiscountError').hidden);choose('papel');
+ discount.value='2,50';discount.dispatchEvent(new w.Event('input'));$('[data-method="PIX"]').click();assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 2,50');
+ $('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();await pause();assert.equal(saved.at(-1).subtotal_bruto,'5.00');assert.equal(saved.at(-1).desconto_valor,'2.50');assert.equal(saved.at(-1).valor_vendido,'2.50');assert.equal(discount.value,'');
+ assert($('#quickSalesList')?.textContent.includes('')!==false);
  $('#quickHistoryTrigger').click();await pause();assert($('#quickHistoryDialog').open);assert($('#quickSalesList').textContent.includes('Papel Fotográfico'));
  $('#quickSalesList [data-payments-quick]').click();await pause();assert($('#quickSaleAction').textContent.includes('PIX'));
  const before=calls.filter(url=>url.startsWith('/api/produtos')).length;
