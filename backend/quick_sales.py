@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from uuid import uuid4
 
@@ -23,26 +24,26 @@ class QuickSaleService:
     def create(self, payload, user):
         if not isinstance(payload, dict):
             raise ValidationError("Os dados da venda rápida são inválidos.")
-        description = str(payload.get("descricao") or "").strip()
         store = str(payload.get("loja") or "").strip()
         client = str(payload.get("cliente_nome") or "Cliente Balcão").strip()
         client_id = str(payload.get("cliente_id") or "").strip() or None
-        value = self._amount(payload.get("valor_vendido"), "Valor vendido")
-        if "valor_pago" in payload:
-            informed_paid = self._amount(payload["valor_pago"], "Valor pago", allow_zero=True)
-            if informed_paid != value:
-                raise ValidationError("Venda rápida deve ser paga integralmente no ato.")
-        paid = value
-        method = self._payment_method(payload.get("forma_pagamento"), paid)
+        method = self._payment_method(payload.get("forma_pagamento"), 1)
         if method not in POS_PAYMENT_METHODS:
             raise ValidationError("Escolha PIX, Dinheiro, Débito ou Crédito para a venda rápida.")
-        if not description:
-            raise ValidationError("Informe a descrição do que foi vendido.")
         if not client_id and (not client or len(client) > 120):
             raise ValidationError("Informe um nome de cliente com até 120 caracteres.")
         if store not in STORES:
             raise ValidationError("Informe se a venda foi da Loja G1 ou do Quiosque.")
         with database_connection(self.database_path) as connection:
+            description, subtotal = self._cart(connection, payload.get("itens"))
+            discount = self._money(payload.get("desconto_valor", 0), "Desconto", allow_zero=True)
+            if discount >= subtotal:
+                raise ValidationError("O desconto deve ser menor que o subtotal dos produtos.")
+            final = subtotal - discount
+            for field, expected in (("subtotal_bruto", subtotal), ("valor_vendido", final), ("valor_pago", final)):
+                if field in payload and self._money(payload[field], field) != expected:
+                    raise ValidationError("Os valores da venda mudaram. Confira os produtos e tente novamente.")
+            value, paid = float(final), float(final)
             seller, seller_id = user["nome"], user["id"]
             now = datetime.now(ZoneInfo("America/Sao_Paulo"))
             if client_id:
@@ -56,6 +57,7 @@ class QuickSaleService:
                     raise ValidationError("O nome do cliente deve ter até 120 caracteres.")
             sale = {
                 "id": str(uuid4()), "descricao": description, "valor_vendido": value,
+                "subtotal_bruto": float(subtotal), "desconto_valor": float(discount),
                 "valor_pago": paid, "vendedor": seller, "vendedor_id": seller_id,
                 "cliente_nome": client, "cliente_id": client_id,
                 "loja": store, "usuario_id": user["id"],
@@ -64,8 +66,8 @@ class QuickSaleService:
             }
             connection.execute(
                 """INSERT INTO vendas_rapidas
-                (id,descricao,valor_vendido,valor_pago,vendedor,vendedor_id,cliente_nome,cliente_id,usuario_id,data_venda,criado_em,loja)
-                VALUES (:id,:descricao,:valor_vendido,:valor_pago,:vendedor,:vendedor_id,:cliente_nome,:cliente_id,:usuario_id,:data_venda,:criado_em,:loja)""",
+                (id,descricao,subtotal_bruto,desconto_valor,valor_vendido,valor_pago,vendedor,vendedor_id,cliente_nome,cliente_id,usuario_id,data_venda,criado_em,loja)
+                VALUES (:id,:descricao,:subtotal_bruto,:desconto_valor,:valor_vendido,:valor_pago,:vendedor,:vendedor_id,:cliente_nome,:cliente_id,:usuario_id,:data_venda,:criado_em,:loja)""",
                 sale,
             )
             self._insert_payment(connection, sale["id"], paid, method, user["id"])
@@ -76,7 +78,7 @@ class QuickSaleService:
         clause = " WHERE " + " AND ".join(where) if where else ""
         with database_connection(self.database_path) as connection:
             rows = connection.execute(
-                "SELECT * FROM vendas_rapidas" + clause + " ORDER BY data_venda DESC, criado_em DESC", args
+                "SELECT vendas_rapidas.*, (SELECT forma_pagamento FROM vendas_rapidas_pagamentos WHERE venda_rapida_id = vendas_rapidas.id AND cancelado_em IS NULL ORDER BY criado_em LIMIT 1) AS forma_pagamento FROM vendas_rapidas" + clause + " ORDER BY data_venda DESC, criado_em DESC", args
             ).fetchall()
         return [self._public_sale(dict(row)) for row in rows]
 
@@ -167,8 +169,46 @@ class QuickSaleService:
 
     @staticmethod
     def _public_sale(sale):
+        sale["subtotal_bruto"] = sale["subtotal_bruto"] if sale.get("subtotal_bruto") is not None else sale["valor_vendido"]
+        sale["desconto_valor"] = sale.get("desconto_valor") or 0
         sale["saldo"] = round(float(sale["valor_vendido"]) - float(sale["valor_pago"]), 2)
         return sale
+
+    @staticmethod
+    def _money(value, label, allow_zero=False):
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError) as error:
+            raise ValidationError(f"{label} é inválido.") from error
+        if not amount.is_finite() or amount.as_tuple().exponent < -2 or amount < 0 or (not allow_zero and amount == 0):
+            raise ValidationError(f"{label} deve ser um valor válido em reais e centavos.")
+        return amount.quantize(Decimal("0.01"))
+
+    @classmethod
+    def _cart(cls, connection, items):
+        if not isinstance(items, list) or not items or len(items) > 100:
+            raise ValidationError("Adicione produtos válidos à venda rápida.")
+        subtotal = Decimal("0.00")
+        descriptions = []
+        seen = set()
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValidationError("Os itens da venda são inválidos.")
+            product_id = str(item.get("produto_id") or "").strip()
+            quantity = item.get("quantidade")
+            if (not product_id or product_id in seen or isinstance(quantity, bool)
+                or not isinstance(quantity, int) or quantity <= 0 or quantity > 100000):
+                raise ValidationError("Produto ou quantidade inválidos na venda rápida.")
+            seen.add(product_id)
+            product = connection.execute(
+                "SELECT nome, preco_padrao, unidade_venda, ativo FROM produtos WHERE id = ?", (product_id,)
+            ).fetchone()
+            if not product or not product["ativo"] or product["unidade_venda"] != "unidade":
+                raise ValidationError("Produto indisponível para venda rápida por unidade.")
+            price = cls._money(product["preco_padrao"], "Preço do produto")
+            subtotal += price * quantity
+            descriptions.append(f"{product['nome']} (Quantidade: {quantity})")
+        return " • ".join(descriptions), subtotal
 
     @staticmethod
     def _remaining(sale):
