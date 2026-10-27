@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
 const dom=new JSDOM('<div class="topbar"></div><div id="documentView"></div><div id="catalogView"></div>',{url:'http://localhost',runScripts:'outside-only'});
-const w=dom.window,d=w.document;w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
+const w=dom.window,d=w.document,errors=[];w.addEventListener('error',event=>errors.push(event.message));w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
 const products=[
  {id:'p1',nome:'Papel Fotográfico',descricao:'Impressão',categoria_nome:'Fotos',ativo:1,unidade_venda:'unidade',preco_padrao:5},
  {id:'p2',nome:'Segunda via',categoria_nome:'Documentos',ativo:1,unidade_venda:'unidade',preco_padrao:2},
@@ -8,11 +8,14 @@ const products=[
  {id:'p4',nome:'Sem preço',categoria_nome:'Outros',ativo:1,unidade_venda:'unidade',preco_padrao:0},
  {id:'p5',nome:'Banner',ativo:1,unidade_venda:'metro_quadrado',preco_padrao:80},
  {id:'p6',nome:'Lona',ativo:1,unidade_venda:'metro_linear',preco_padrao:90},
- {id:'p7',nome:'Inativo',ativo:0,unidade_venda:'unidade',preco_padrao:1}];
-let calls=[],sales=[],saved=[];
+ {id:'p7',nome:'Inativo',ativo:0,unidade_venda:'unidade',preco_padrao:1},
+ {id:'p8',nome:'Adesivo por unidade m²',ativo:1,unidade_venda:'metro_quadrado_unitario',preco_padrao:100}];
+let calls=[],sales=[],saved=[],created=[];
 w.fetch=async(url,options={})=>{
  const u=new URL(url,'http://localhost');calls.push(u.pathname+u.search);
  let result;if(u.pathname==='/api/auth/me')result={id:'u1',nome:'Atendente'};
+ else if(u.pathname==='/api/categorias')result={dados:[{id:'c1',nome:'Gráfica Rápida',ativo:1}],total_paginas:1};
+ else if(u.pathname==='/api/produtos'&&options.method==='POST'){const payload=JSON.parse(options.body);created.push(payload);result={id:'new1',categoria_nome:'Gráfica Rápida',...payload};products.push(result)}
  else if(u.pathname==='/api/produtos'){result={dados:u.searchParams.get('pagina')==='1'?products.slice(0,4):products.slice(4),total_paginas:2}}
  else if(u.pathname==='/api/vendas-rapidas'&&options.method==='POST'){const payload=JSON.parse(options.body);saved.push(payload);sales.push({id:'sale1',...payload,vendedor:'Atendente',valor_pago:Number(payload.valor_vendido),saldo:0});result={id:'sale1',...payload}}
  else if(u.pathname==='/api/vendas-rapidas')result=sales;
@@ -30,16 +33,37 @@ function choose(value){type(value);$('#quickSuggestions button:not(:disabled)').
  for(const q of ['segunda via','2ª via','2º via','2a via','2 via','2 v','seg via'])assert.equal(helper.searchProducts(products,q)[0]?.id,'p2',q);
  for(const q of ['xer','A4 Xerox','xerocs'])assert.equal(helper.searchProducts(products,q)[0].id,'p3',q);
  assert(!helper.searchProducts(products,'Banner').some(p=>p.id==='p5'));assert(!helper.searchProducts(products,'Lona').some(p=>p.id==='p6'));assert(!helper.searchProducts(products,'Inativo').some(p=>p.id==='p7'));
+ assert(!helper.searchProducts(products,'Adesivo').some(p=>p.id==='p8'));
  assert.equal(calls.filter(url=>url.startsWith('/api/produtos')).length,2);assert.equal($('#quickClientTrigger').textContent,'Cliente Balcão');assert.equal($('#quickSeller').value,'Atendente');
+ assert($('#quickDate').textContent.match(/^\d{2}\/\d{2}\/\d{4}$/));assert.equal($('#quickDate').tagName,'TIME');
+ assert($('#quickNotFound').hidden);assert.equal($('#quickMethod').value,'');assert($('#quickFinish').disabled);
+ assert.equal(d.querySelectorAll('[data-method][aria-pressed=true]').length,0);
+ assert(type('produto que não existe').includes('')&&!$('#quickNotFound').hidden);
+ $('#quickRegisterProduct').click();await pause();
+ assert($('#quickProductDialog').open);assert.equal($('#quickProductName').value,'produto que não existe');
+ $('#quickProductName').value='2ª via';$('#quickProductName').dispatchEvent(new w.Event('input',{bubbles:true}));
+ assert($('#quickProductDialog .quick-product-matches').textContent.includes('Segunda via'));
+ $('#quickProductPrice').value='3,50';$('#quickProductForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();await pause();
+ assert.equal(created.length,0);assert($('#quickProductDialog').open);assert($('#quickProductDialog .quick-client-error').textContent.includes('semelhantes'));
+ $('#quickProductName').value='Cartão PVC';$('#quickProductName').dispatchEvent(new w.Event('input',{bubbles:true}));
+ $('#quickProductPrice').value='3,50';$('#quickProductForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();await pause();
+ assert.equal(created.length,1);assert.deepEqual([created[0].nome,created[0].unidade_venda,created[0].preco_padrao,created[0].categoria_id],['Cartão PVC','unidade',3.5,'c1']);
+ assert(!$('#quickProductDialog').open);assert($('#quickCart').textContent.includes('Cartão PVC'));
  assert(type('sem preço').includes('Preço não cadastrado'));assert($('#quickSuggestions button').disabled);
  choose('papel');choose('papel');choose('xer');
- assert.equal($('#quickCart').querySelectorAll('.quick-cart-row').length,2);assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 10,50');
- $('[data-product-id=p3] [data-qty="1"]').click();$('[data-product-id=p3] [data-qty="1"]').click();assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 11,50');
- $('#quickMethod').value='PIX';$('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();await pause();
- assert.equal(saved.length,1);assert.equal(saved[0].descricao,'Papel Fotográfico (Quantidade: 2) • Xerox A4 (Quantidade: 3)');assert.equal(saved[0].valor_vendido,'11.50');assert.equal(saved[0].forma_pagamento,'PIX');assert.equal(saved[0].cliente_nome,'Cliente Balcão');assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 0,00');
+ assert.equal($('#quickCart').querySelectorAll('.quick-cart-row').length,3);assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 14,00');
+ $('[data-product-id=p3] [data-qty="1"]').click();$('[data-product-id=p3] [data-qty="1"]').click();assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 15,00');
+ assert($('#quickFinish').disabled);$('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();assert.equal(saved.length,0);
+ $('[data-method="PIX"]').click();assert.equal($('#quickMethod').value,'PIX');assert.equal(d.querySelectorAll('[data-method][aria-pressed=true]').length,1);
+ $('[data-method="Cartão de crédito"]').click();assert.equal($('#quickMethod').value,'Cartão de crédito');assert.equal($('[data-method="PIX"]').getAttribute('aria-pressed'),'false');assert(!$('#quickFinish').disabled);
+ $('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+ $('#quickSaleForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await pause();await pause();
+ assert.equal(saved.length,1);assert.equal(saved[0].descricao,'Cartão PVC (Quantidade: 1) • Papel Fotográfico (Quantidade: 2) • Xerox A4 (Quantidade: 3)');assert.equal(saved[0].valor_vendido,'15.00');assert.equal(saved[0].forma_pagamento,'Cartão de crédito');assert.equal(saved[0].cliente_nome,'Cliente Balcão');assert.equal($('#quickTotal').textContent.replace(/\s/g,' '),'R$ 0,00');
+ assert.equal($('#quickMethod').value,'');assert.equal(d.querySelectorAll('[data-method][aria-pressed=true]').length,0);assert($('#quickFinish').disabled);
  $('#quickHistoryTrigger').click();await pause();assert($('#quickHistoryDialog').open);assert($('#quickSalesList').textContent.includes('Papel Fotográfico'));
  $('#quickSalesList [data-payments-quick]').click();await pause();assert($('#quickSaleAction').textContent.includes('PIX'));
- assert.equal(calls.filter(url=>url.startsWith('/api/produtos')).length,2);
- d.dispatchEvent(new w.Event('publigraf:products-changed'));await pause();assert.equal(calls.filter(url=>url.startsWith('/api/produtos')).length,4);
- console.log('OK: catálogo paginado, busca tolerante, carrinho, total, payload oficial, histórico e pagamentos.');dom.window.close();
+ assert.equal(calls.filter(url=>url.startsWith('/api/produtos')).length,9);
+ d.dispatchEvent(new w.Event('publigraf:products-changed'));await pause();assert.equal(calls.filter(url=>url.startsWith('/api/produtos')).length,11);
+ await w.showQuickSales();assert.equal($('#quickMethod').value,'');assert.equal(d.querySelectorAll('[data-method][aria-pressed=true]').length,0);assert($('#quickFinish').disabled);
+ assert.deepEqual(errors,[]);console.log('OK: catálogo paginado, busca tolerante, cadastro oficial, pagamento obrigatório, carrinho, data, histórico e pagamentos.');dom.window.close();
 })().catch(error=>{console.error(error);dom.window.close();process.exitCode=1});

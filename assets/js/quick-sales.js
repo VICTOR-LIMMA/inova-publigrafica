@@ -4,11 +4,13 @@
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const escape=value=>{const node=document.createElement('div');node.textContent=value||'';return node.innerHTML};
   const today=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const part=key=>parts.find(item=>item.type===key).value;return `${part('year')}-${part('month')}-${part('day')}`};
+  const dateLabel=day=>day.split('-').reverse().join('/');
   let currentUser=null;
   let cachedProducts=null,productsLoading=null,quickController=null;
   const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
     .replace(/2[ªº]/g,'segunda').replace(/\b2(?:a|o)?\b/g,'segunda')
-    .replace(/\bseg\b/g,'segunda').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+    .replace(/\bseg\b/g,'segunda')
+    .replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
   const usable=product=>!!product?.ativo&&String(product.nome||'').trim()&&product.unidade_venda==='unidade';
   const cents=value=>Math.round(Number(value)*100);
   function distance(a,b){
@@ -52,6 +54,9 @@
     const target=document.getElementById('toastMsg');if(target){target.textContent=message;target.parentElement.classList.add('show')}
   }
   const methodsOptions=()=>`<option value="">Selecione a forma de pagamento</option>`+methods.map(method=>`<option value="${method}">${method}</option>`).join('');
+  const paymentIcons=['diamond','banknote','credit-card','credit-card','arrow-left-right','receipt','link','wallet'];
+  const paymentLabel=method=>({'Cartão de débito':'Débito','Cartão de crédito':'Crédito'}[method]||method);
+  const paymentButtons=()=>methods.map((method,index)=>`<button type="button" class="quick-payment-option" data-method="${escape(method)}" aria-pressed="false"><i data-lucide="${paymentIcons[index]}" aria-hidden="true"></i><span>${escape(paymentLabel(method))}</span></button>`).join('');
   async function renderList(host){
     host.innerHTML='<div class="loading-state">Carregando vendas rápidas...</div>';
     try{
@@ -214,31 +219,34 @@
     try{currentUser=await request('/api/auth/me')}
     catch(error){catalogView.innerHTML=`<section class="catalog-card">${escape(error.message)}</section>`;return}
     catalogView.innerHTML=`<div class="quick-pos">
-      <header class="quick-pos-head"><div><h2>Venda rápida</h2><p>Produtos de balcão, pagos no ato.</p></div><button type="button" class="mini-btn" id="quickHistoryTrigger">Histórico</button></header>
+      <header class="quick-pos-head"><h2>Nova venda</h2><button type="button" class="mini-btn" id="quickHistoryTrigger"><i data-lucide="clock-3" aria-hidden="true"></i> Histórico</button></header>
       <form id="quickSaleForm">
         <div class="quick-pos-meta">
           <div class="field"><label for="quickClientTrigger">Cliente</label><button class="quick-sale-selector" type="button" id="quickClientTrigger" aria-haspopup="dialog">Cliente Balcão</button></div>
           <div class="field"><label for="quickSeller">Atendimento</label><input class="form-control" id="quickSeller" readonly></div>
-          <div class="field"><label for="quickDate">Data</label><input class="form-control" id="quickDate" name="data_venda" type="date" value="${today()}" required></div>
+          <div class="field"><span class="quick-meta-label">Data de hoje</span><div class="quick-date-display"><i data-lucide="calendar-days" aria-hidden="true"></i><time id="quickDate" datetime="${today()}">${dateLabel(today())}</time></div></div>
         </div>
         <div class="quick-pos-layout">
           <section class="catalog-card quick-pos-cart"><h3>Produtos</h3>
-            <div class="quick-search-box"><label for="quickSearch">Pesquisar produto cadastrado</label><input class="form-control" id="quickSearch" type="search" placeholder="Digite o nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="quickSuggestions" aria-expanded="false">
+            <div class="quick-search-box"><label for="quickSearch">Pesquisar produto</label><input class="form-control" id="quickSearch" type="search" placeholder="Digite o nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="quickSuggestions" aria-expanded="false">
               <div id="quickSuggestions" role="listbox" hidden></div></div>
-            <p id="quickCatalogHint" role="status">Carregando produtos...</p>
-            <div class="quick-cart-head" aria-hidden="true"><span>Produto</span><span>Quantidade</span><span>Valor unitário</span><span>Subtotal</span><span></span></div>
+            <div id="quickNotFound" class="quick-not-found" hidden><span><i data-lucide="search-x" aria-hidden="true"></i> Produto não encontrado no catálogo</span><button type="button" class="mini-btn" id="quickRegisterProduct">+ Cadastrar novo produto</button></div>
+            <p id="quickCatalogHint" role="status" hidden></p>
+            <div class="quick-cart-head" aria-hidden="true"><span>Produto</span><span>Quantidade</span><span>Valor unitário</span><span>Subtotal</span><span>Ação</span></div>
             <div id="quickCart" aria-live="polite"><p class="quick-cart-empty">Pesquise e selecione um produto para começar.</p></div>
           </section>
           <section class="catalog-card quick-pos-checkout"><h3>Resumo da venda</h3><p id="quickItemsCount">Nenhum produto selecionado</p>
             <div class="quick-pos-total"><span>Total da venda</span><strong id="quickTotal">R$ 0,00</strong></div>
-            <label for="quickMethod">Forma de pagamento</label><select class="form-control" id="quickMethod" name="forma_pagamento" required>${methodsOptions()}</select>
+            <span class="quick-payment-title">Forma de pagamento</span><input type="hidden" id="quickMethod" name="forma_pagamento" value=""><div class="quick-payment-grid" role="group" aria-label="Forma de pagamento">${paymentButtons()}</div>
+            <p id="quickPaymentHint" class="quick-payment-hint">Selecione uma forma de pagamento para finalizar.</p>
             <input type="hidden" name="loja" value="Loja G1">
-            <button class="btn btn-primary" type="submit" id="quickFinish">Finalizar venda</button>
+            <button class="btn btn-primary" type="submit" id="quickFinish" disabled>Finalizar venda</button>
             <p id="quickSaleFeedback" role="alert" hidden></p>
           </section>
         </div>
       </form>
     </div>`;
+    window.lucide?.createIcons();
     let history=document.getElementById('quickHistoryDialog');
     if(!history){history=document.createElement('dialog');history.id='quickHistoryDialog';history.className='quick-history-dialog';document.body.append(history)}
     history.innerHTML=`<div class="quick-history-head"><h2>Histórico de vendas rápidas</h2><button type="button" class="mini-btn" data-quick-close aria-label="Fechar histórico">Fechar</button></div><div id="quickSalesList"></div>`;
@@ -247,37 +255,101 @@
     history.querySelector('[data-quick-close]').onclick=()=>history.close();
     document.getElementById('quickHistoryTrigger').onclick=async()=>{await renderList(list);history.showModal()};
     const search=document.getElementById('quickSearch'),suggestions=document.getElementById('quickSuggestions'),hint=document.getElementById('quickCatalogHint'),cartHost=document.getElementById('quickCart');
-    const cart=new Map();let catalog=[],matches=[],selected=-1,busy=false;
+    const notFound=document.getElementById('quickNotFound'),methodInput=document.getElementById('quickMethod'),finish=document.getElementById('quickFinish');
+    const cart=new Map();let catalog=[],matches=[],selected=-1,busy=false,catalogReady=false;
     function totalCents(){return [...cart.values()].reduce((sum,item)=>sum+item.quantity*cents(item.product.preco_padrao),0)}
+    function validCart(){return cart.size>0&&[...cart.values()].every(({product,quantity})=>Number.isSafeInteger(quantity)&&quantity>0&&cents(product.preco_padrao)>0)}
+    function updateFinish(){finish.disabled=busy||!validCart()||!methodInput.value;document.getElementById('quickPaymentHint').hidden=Boolean(methodInput.value)}
+    form.querySelector('.quick-payment-grid').onclick=event=>{
+      const option=event.target.closest('[data-method]');if(!option||busy)return;
+      methodInput.value=option.dataset.method;
+      form.querySelectorAll('[data-method]').forEach(button=>button.setAttribute('aria-pressed',String(button===option)));
+      updateFinish();
+    };
     function renderCart(){
       cartHost.innerHTML=cart.size?[...cart.values()].map(({product,quantity})=>`<div class="quick-cart-row" data-product-id="${escape(product.id)}"><div data-label="Produto"><strong>${escape(product.nome)}</strong><small>${escape(product.categoria_nome||'')}</small></div><div data-label="Quantidade" class="quick-quantity"><button type="button" data-qty="-1" aria-label="Diminuir quantidade de ${escape(product.nome)}">−</button><input type="number" min="1" step="1" value="${quantity}" aria-label="Quantidade de ${escape(product.nome)}"><button type="button" data-qty="1" aria-label="Aumentar quantidade de ${escape(product.nome)}">+</button></div><span data-label="Valor unitário">${money(product.preco_padrao)}</span><strong data-label="Subtotal">${money(quantity*cents(product.preco_padrao)/100)}</strong><button type="button" class="mini-btn danger" data-remove aria-label="Remover ${escape(product.nome)}">Remover</button></div>`).join(''):'<p class="quick-cart-empty">Pesquise e selecione um produto para começar.</p>';
       document.getElementById('quickTotal').textContent=money(totalCents()/100);
-      document.getElementById('quickItemsCount').textContent=cart.size?`${[...cart.values()].reduce((sum,item)=>sum+item.quantity,0)} item(ns) em ${cart.size} produto(s)`:'Nenhum produto selecionado';
+      const count=[...cart.values()].reduce((sum,item)=>sum+item.quantity,0);
+      document.getElementById('quickItemsCount').textContent=cart.size?`${count} ${count===1?'item':'itens'} em ${cart.size} ${cart.size===1?'produto':'produtos'}`:'Nenhum produto selecionado';
+      updateFinish();
     }
     function closeSuggestions(){suggestions.hidden=true;search.setAttribute('aria-expanded','false');selected=-1}
     function renderSuggestions(){
+      if(!catalogReady||!search.value.trim()){closeSuggestions();notFound.hidden=true;return}
       matches=searchProducts(catalog,search.value).slice(0,12);selected=-1;
-      suggestions.innerHTML=matches.length?matches.map((p,i)=>`<button type="button" role="option" id="quickOption${i}" aria-selected="false" data-suggestion="${i}" ${cents(p.preco_padrao)>0?'':'disabled'}><span><strong>${escape(p.nome)}</strong><small>${escape(p.categoria_nome||'')}</small></span><b>${cents(p.preco_padrao)>0?money(p.preco_padrao):'Preço não cadastrado'}</b></button>`).join(''):'<p>Nenhum produto por unidade encontrado. Verifique o cadastro em Produtos e serviços.</p>';
-      suggestions.hidden=false;search.setAttribute('aria-expanded','true');
-      hint.textContent=matches.length?'Selecione o produto cadastrado. Produtos sem preço devem ser corrigidos em Produtos e serviços.':'Nenhum produto por unidade encontrado. Verifique o cadastro em Produtos e serviços.';
+      notFound.hidden=Boolean(matches.length);
+      suggestions.innerHTML=matches.map((p,i)=>`<button type="button" role="option" id="quickOption${i}" aria-selected="false" data-suggestion="${i}" ${cents(p.preco_padrao)>0?'':'disabled'}><span><strong>${escape(p.nome)}</strong><small>${escape(p.categoria_nome||'')}</small></span><b>${cents(p.preco_padrao)>0?money(p.preco_padrao):'Preço não cadastrado'}</b></button>`).join('');
+      suggestions.hidden=!matches.length;search.setAttribute('aria-expanded',String(Boolean(matches.length)));
     }
-    function selectProduct(product){
+    function selectProduct(product,notify=true){
       if(!product||cents(product.preco_padrao)<=0)return;
       const existing=cart.get(product.id);cart.set(product.id,{product,quantity:(existing?.quantity||0)+1});
-      renderCart();search.value='';closeSuggestions();hint.textContent='Produto adicionado à venda.';search.focus();
+      renderCart();search.value='';closeSuggestions();notFound.hidden=true;if(notify)toast('Produto adicionado à venda.');search.focus();
     }
+    async function quickRegisterProduct(){
+      let dialog=document.getElementById('quickProductDialog');
+      if(!dialog){
+        dialog=document.createElement('dialog');dialog.id='quickProductDialog';dialog.className='quick-client-dialog quick-product-dialog';
+        dialog.innerHTML=`<h2>Cadastrar produto por unidade</h2><form class="catalog-form" id="quickProductForm">
+          <div class="field full"><label for="quickProductName">Nome do produto</label><input id="quickProductName" name="nome" required maxlength="160"></div>
+          <div class="field"><label for="quickProductPrice">Valor unitário (R$)</label><input id="quickProductPrice" name="preco" type="text" inputmode="decimal" placeholder="0,00" required></div>
+          <div class="field"><label for="quickProductCategory">Categoria</label><select id="quickProductCategory" name="categoria_id" required></select></div>
+          <div class="field full"><label>Unidade de venda</label><div class="quick-fixed-unit">Unidade</div></div>
+          <div class="field full quick-product-matches" hidden></div><p class="field full quick-client-error" role="alert" hidden></p>
+          <div class="field full quick-client-actions"><button type="button" class="btn" data-dismiss>Cancelar</button><button type="submit" class="btn btn-primary">Cadastrar e adicionar</button></div>
+        </form>`;
+        document.body.append(dialog);
+      }
+      const registerForm=dialog.querySelector('form'),name=registerForm.elements.nome,price=registerForm.elements.preco,
+        category=registerForm.elements.categoria_id,similar=dialog.querySelector('.quick-product-matches'),error=dialog.querySelector('.quick-client-error'),submit=registerForm.querySelector('[type=submit]');
+      registerForm.reset();name.value=search.value.trim();error.hidden=true;similar.hidden=true;submit.disabled=false;
+      const showSimilar=()=>{
+        const found=name.value.trim()?searchProducts(catalog,name.value.trim()).slice(0,6):[];
+        similar.hidden=!found.length;
+        similar.innerHTML=found.length?`<strong>Produtos semelhantes já cadastrados</strong><p>Escolha um produto existente ou altere o nome pesquisado.</p>${found.map((product,index)=>`<button type="button" class="mini-btn" data-existing="${index}" ${cents(product.preco_padrao)>0?'':'disabled'}>${escape(product.nome)} · ${money(product.preco_padrao)}</button>`).join('')}`:'';
+        similar.onclick=event=>{const button=event.target.closest('[data-existing]');if(button&&!button.disabled){selectProduct(found[Number(button.dataset.existing)]);dialog.close()}};
+        return found;
+      };
+      name.oninput=showSimilar;
+      dialog.querySelector('[data-dismiss]').onclick=()=>dialog.close();
+      dialog.showModal();name.focus();showSimilar();
+      try{
+        let all=[],page=1,pages=1;
+        do{const response=await request(`/api/categorias?pagina=${page}&por_pagina=100`);all.push(...response.dados);pages=Number(response.total_paginas)||1;page++}while(page<=pages);
+        if(!dialog.open)return;
+        category.innerHTML=all.filter(item=>item.ativo).map(item=>`<option value="${escape(item.id)}">${escape(item.nome)}</option>`).join('');
+        if(!category.options.length)throw Error('Cadastre uma categoria em Produtos e serviços antes de adicionar um produto.');
+      }catch(cause){if(dialog.open){error.textContent=cause.message;error.hidden=false;submit.disabled=true}}
+      registerForm.onsubmit=async event=>{
+        event.preventDefault();if(submit.disabled)return;
+        const title=name.value.trim(),raw=price.value.trim().replace(/\s|R\$/gi,'');
+        const valid=/^\d+(?:,\d{1,2})?$|^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$|^\d+(?:\.\d{1,2})?$/.test(raw);
+        const amount=valid?Number(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw):NaN;
+        if(!title||!Number.isFinite(amount)||amount<=0){error.textContent='Informe nome e valor unitário maior que zero, com até dois centavos.';error.hidden=false;return}
+        submit.disabled=true;error.hidden=true;
+        try{
+          catalog=await loadProducts(true);catalogReady=true;
+          if(showSimilar().length){error.textContent='Já existem produtos semelhantes. Selecione um deles ou altere o nome.';error.hidden=false;return}
+          const product=await request('/api/produtos',{method:'POST',body:JSON.stringify({nome:title,categoria_id:category.value,descricao:'',unidade_venda:'unidade',preco_padrao:amount,permite_medida:false,ativo:true})});
+          catalog=await loadProducts(true);selectProduct(catalog.find(item=>item.id===product.id)||product,false);
+          dialog.close();toast('Produto cadastrado e adicionado à venda.');
+        }catch(cause){error.textContent=cause.message;error.hidden=false}
+        finally{submit.disabled=false}
+      };
+    }
+    document.getElementById('quickRegisterProduct').onclick=quickRegisterProduct;
     search.oninput=renderSuggestions;
     search.onfocus=()=>{if(catalog.length&&search.value.trim())renderSuggestions()};
     search.onkeydown=event=>{
       if(event.key==='Escape'){closeSuggestions();return}
       if(!['ArrowDown','ArrowUp','Enter'].includes(event.key))return;
-      if(event.key==='Enter'&&!suggestions.hidden){event.preventDefault();const exact=matches.filter(p=>normalize(p.nome)===normalize(search.value));selectProduct(matches[selected]|| (exact.length===1?exact[0]:null));return}
+      if(event.key==='Enter'){event.preventDefault();if(!suggestions.hidden){const exact=matches.filter(p=>normalize(p.nome)===normalize(search.value));selectProduct(matches[selected]|| (exact.length===1?exact[0]:null))}return}
       if(event.key!=='Enter'){event.preventDefault();const enabled=[...suggestions.querySelectorAll('[data-suggestion]:not(:disabled)')];if(!enabled.length)return;let index=enabled.findIndex(n=>Number(n.dataset.suggestion)===selected);index=(index+(event.key==='ArrowDown'?1:enabled.length-1))%enabled.length;selected=Number(enabled[index].dataset.suggestion);enabled.forEach(n=>n.setAttribute('aria-selected',String(Number(n.dataset.suggestion)===selected)));search.setAttribute('aria-activedescendant',enabled[index].id)}
     };
     suggestions.onclick=event=>{const option=event.target.closest('[data-suggestion]');if(option&&!option.disabled)selectProduct(matches[Number(option.dataset.suggestion)])};
     document.addEventListener('click',event=>{if(!search.closest('.quick-search-box')?.contains(event.target))closeSuggestions()},{signal:quickController.signal});
-    document.addEventListener('quick-pos-reload',async()=>{try{catalog=await loadProducts(true);hint.textContent='Catálogo atualizado.';if(search.value.trim())renderSuggestions()}catch(error){hint.textContent=error.message}},{signal:quickController.signal});
-    cartHost.onclick=event=>{const row=event.target.closest('[data-product-id]');if(!row)return;const id=row.dataset.productId,item=cart.get(id);if(!item)return;if(event.target.closest('[data-remove]'))cart.delete(id);else if(event.target.closest('[data-qty]'))item.quantity=Math.max(1,item.quantity+Number(event.target.closest('[data-qty]').dataset.qty));else return;renderCart()};
+    document.addEventListener('quick-pos-reload',async()=>{try{catalog=await loadProducts(true);catalogReady=true;hint.hidden=true;renderSuggestions()}catch(error){hint.textContent=error.message;hint.hidden=false}},{signal:quickController.signal});
+    cartHost.onclick=event=>{const row=event.target.closest('[data-product-id]');if(!row)return;const id=row.dataset.productId,item=cart.get(id);if(!item)return;if(event.target.closest('[data-remove]')){cart.delete(id);toast('Produto removido da venda.')}else if(event.target.closest('[data-qty]'))item.quantity=Math.max(1,item.quantity+Number(event.target.closest('[data-qty]').dataset.qty));else return;renderCart()};
     cartHost.onchange=event=>{if(event.target.matches('.quick-quantity input')){const item=cart.get(event.target.closest('[data-product-id]').dataset.productId),n=Number(event.target.value);item.quantity=Number.isSafeInteger(n)&&n>0?n:1;renderCart()}};
     const clientTrigger=document.getElementById('quickClientTrigger');
     let selectedClient={id:null,nome:'Cliente Balcão'};
@@ -293,27 +365,31 @@
       event.preventDefault();
       if(busy)return;const button=document.getElementById('quickFinish'),feedback=document.getElementById('quickSaleFeedback');
       try{
-        if(!cart.size)throw Error('Selecione ao menos um produto cadastrado.');
-        if(totalCents()<=0)throw Error('Selecione um produto com preço cadastrado.');
+        if(!validCart()||totalCents()<=0)throw Error('Selecione produtos válidos para a venda.');
         const data=Object.fromEntries(new FormData(form));
-        if(!data.forma_pagamento){document.getElementById('quickMethod').reportValidity();return}
-        busy=true;button.disabled=true;feedback.hidden=true;
+        if(!data.forma_pagamento)throw Error('Selecione uma forma de pagamento para finalizar.');
+        busy=true;updateFinish();button.textContent='Finalizando...';feedback.hidden=true;
         data.cliente_id=selectedClient.id;
         data.cliente_nome=selectedClient.nome;
         data.valor_vendido=(totalCents()/100).toFixed(2);
         data.descricao=[...cart.values()].map(({product,quantity})=>`${product.nome} (Quantidade: ${quantity})`).join(' • ');
         await request('/api/vendas-rapidas',{method:'POST',body:JSON.stringify(data)});
-        toast('Venda rápida registrada.');feedback.textContent='Venda rápida registrada.';feedback.hidden=false;form.reset();cart.clear();renderCart();
-        form.elements.namedItem('data_venda').value=today();
+        toast('Venda rápida finalizada.');form.reset();cart.clear();renderCart();
+        form.querySelectorAll('[data-method]').forEach(option=>option.setAttribute('aria-pressed','false'));
+        methodInput.value='';updateFinish();
         selectedClient={id:null,nome:'Cliente Balcão'};
         showSelections();
         search.value='';closeSuggestions();search.focus();
         document.dispatchEvent(new Event('publigraf:quick-sales-changed'));await renderList(list);
-      }catch(error){feedback.textContent=error.message;feedback.hidden=false;toast(error.message)}finally{busy=false;button.disabled=false}
+      }catch(error){feedback.textContent=error.message;feedback.hidden=false;toast(error.message)}finally{busy=false;button.textContent='Finalizar venda';updateFinish()}
     };
     list.onclick=event=>{const receive=event.target.closest('[data-receive-quick]'),cancel=event.target.closest('[data-cancel-quick]'),payments=event.target.closest('[data-payments-quick]');if(receive)showReceive(receive.dataset.receiveQuick,list);if(cancel)showCancel(cancel.dataset.cancelQuick).then(done=>{if(done)renderList(list)});if(payments)showPayments(payments.dataset.paymentsQuick,list)};
-    try{catalog=await loadProducts();hint.textContent=catalog.length?`${catalog.filter(p=>cents(p.preco_padrao)>0).length} produtos por unidade disponíveis.`:'Nenhum produto por unidade encontrado. Verifique o cadastro em Produtos e serviços.'}
-    catch(error){hint.textContent='Não foi possível carregar os produtos. Tente entrar novamente nesta tela. '+error.message}
+    const refreshDate=()=>{const day=today(),element=document.getElementById('quickDate');if(element){element.dateTime=day;element.textContent=dateLabel(day)}};
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDate()},{signal:quickController.signal});
+    const dateTimer=setInterval(refreshDate,60000);quickController.signal.addEventListener('abort',()=>clearInterval(dateTimer),{once:true});
+    updateFinish();
+    try{catalog=await loadProducts();catalogReady=true;hint.hidden=true;renderSuggestions()}
+    catch(error){hint.textContent='Não foi possível carregar os produtos. Tente entrar novamente nesta tela. '+error.message;hint.hidden=false}
   };
 })();
 

@@ -70,12 +70,15 @@ class ApiTestCase(unittest.TestCase):
         })
         with sqlite3.connect(self.server.application.settings.database_path) as connection:
             connection.execute('UPDATE vendas_rapidas SET valor_pago=? WHERE id=?', (paid, sale['id']))
+            if payload.get('data_venda'):
+                connection.execute('UPDATE vendas_rapidas SET data_venda=? WHERE id=?', (payload['data_venda'], sale['id']))
             if paid:
                 connection.execute('UPDATE vendas_rapidas_pagamentos SET valor=? WHERE venda_rapida_id=?',
                                    (paid, sale['id']))
             else:
                 connection.execute('DELETE FROM vendas_rapidas_pagamentos WHERE venda_rapida_id=?', (sale['id'],))
-        return {**sale, 'valor_pago': paid, 'saldo': round(value - paid, 2)}
+        return {**sale, 'data_venda': payload.get('data_venda', sale['data_venda']),
+                'valor_pago': paid, 'saldo': round(value - paid, 2)}
 
     def document(self, record_id="teste-documento"):
         return {
@@ -848,10 +851,13 @@ class ApiTestCase(unittest.TestCase):
         self.request(f"/api/vendas-rapidas/{cancelled['id']}/cancelar", 'POST', {
             'login': 'admin', 'senha': 'senha-segura', 'motivo': 'Teste',
         })
-        self.request('/api/vendas-rapidas', 'POST', {
+        _, older_sale = self.request('/api/vendas-rapidas', 'POST', {
             'descricao': 'Ontem', 'loja': 'Loja G1', 'vendedor_id': alice,
             'valor_vendido': 7, 'valor_pago': 7, 'forma_pagamento': 'PIX', 'data_venda': previous,
         })
+        # Somente o banco descartável simula uma venda anterior; a API não aceita retroagir.
+        with sqlite3.connect(self.server.application.settings.database_path) as connection:
+            connection.execute('UPDATE vendas_rapidas SET data_venda=? WHERE id=?', (previous, older_sale['id']))
         self.token = admin_token
         period = f'inicio={today}&fim={today}'
         for token in (admin_token, alice_token):
@@ -1495,6 +1501,20 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual((report['resumo']['valor_vendas_rapidas'], report['resumo']['recebido']), (0, 0))
         _, history = self.request('/api/vendas-rapidas')
         self.assertTrue(history[0]['cancelado_em'])
+
+    def test_venda_rapida_usa_dia_do_servidor_e_exige_pagamento(self):
+        from backend.payment_dates import local_today
+        base = {'descricao': 'Teste isolado', 'valor_vendido': 2, 'loja': 'Loja G1'}
+        with self.assertRaises(HTTPError) as missing:
+            self.request('/api/vendas-rapidas', 'POST', {**base, 'data_venda': '2020-01-01'})
+        self.assertEqual(missing.exception.code, 400)
+        _, sale = self.request('/api/vendas-rapidas', 'POST', {
+            **base, 'data_venda': '2020-01-01', 'forma_pagamento': 'Cartão de crédito',
+        })
+        self.assertEqual(sale['data_venda'], local_today())
+        self.assertEqual(sale['valor_pago'], 2)
+        _, payments = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos")
+        self.assertEqual((len(payments), payments[0]['forma_pagamento']), (1, 'Cartão de crédito'))
 
 
     def test_administrador_cadastra_e_lista_usuarios(self):
