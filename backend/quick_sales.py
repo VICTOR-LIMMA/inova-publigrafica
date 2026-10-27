@@ -12,6 +12,7 @@ from .payment_dates import payment_date
 
 
 PAYMENT_METHODS = {"PIX", "Dinheiro", "Cartão de débito", "Cartão de crédito", "Transferência", "Boleto", "Link de pagamento", "Outro"}
+POS_PAYMENT_METHODS = {"PIX", "Dinheiro", "Cartão de débito", "Cartão de crédito"}
 STORES = {"Loja G1", "Quiosque"}
 
 
@@ -33,6 +34,8 @@ class QuickSaleService:
                 raise ValidationError("Venda rápida deve ser paga integralmente no ato.")
         paid = value
         method = self._payment_method(payload.get("forma_pagamento"), paid)
+        if method not in POS_PAYMENT_METHODS:
+            raise ValidationError("Escolha PIX, Dinheiro, Débito ou Crédito para a venda rápida.")
         if not description:
             raise ValidationError("Informe a descrição do que foi vendido.")
         if not client_id and (not client or len(client) > 120):
