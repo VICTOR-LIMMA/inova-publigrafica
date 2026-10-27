@@ -1,6 +1,6 @@
 /* Vendas rápidas: lançamento de balcão sem criar pedido completo. */
 (function(){
-  const methods=['PIX','Dinheiro','Cartão de débito','Cartão de crédito','Transferência','Boleto','Link de pagamento','Outro'];
+  const methods=['PIX','Dinheiro','Cartão de débito','Cartão de crédito'];
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const escape=value=>{const node=document.createElement('div');node.textContent=value||'';return node.innerHTML};
   const today=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const part=key=>parts.find(item=>item.type===key).value;return `${part('year')}-${part('month')}-${part('day')}`};
@@ -39,7 +39,7 @@
     if(force)cachedProducts=null;
     if(cachedProducts)return cachedProducts;
     if(productsLoading)return productsLoading;
-    productsLoading=(async()=>{let products=[],page=1,pages=1;do{const result=await request(`/api/produtos?pagina=${page}&por_pagina=100`);products.push(...result.dados);pages=Number(result.total_paginas)||1;page++}while(page<=pages);cachedProducts=products.filter(usable);return cachedProducts})();
+    productsLoading=(async()=>{let products=[],page=1,pages=1;do{const result=await request(`/api/produtos?pagina=${page}&por_pagina=100`);products.push(...result.dados);pages=Number(result.total_paginas)||1;page++}while(page<=pages);cachedProducts=products;return cachedProducts})();
     try{return await productsLoading}finally{productsLoading=null}
   }
   document.addEventListener('publigraf:products-changed',()=>{cachedProducts=null;if(document.getElementById('quickSaleForm'))document.dispatchEvent(new Event('quick-pos-reload'))});
@@ -54,7 +54,9 @@
     const target=document.getElementById('toastMsg');if(target){target.textContent=message;target.parentElement.classList.add('show')}
   }
   const methodsOptions=()=>`<option value="">Selecione a forma de pagamento</option>`+methods.map(method=>`<option value="${method}">${method}</option>`).join('');
-  const paymentIcons=['diamond','banknote','credit-card','credit-card','arrow-left-right','receipt','link','wallet'];
+  const paymentIcons=['diamond','banknote','credit-card','credit-card'];
+  const parsePrice=value=>{const raw=String(value||'').trim().replace(/\s|R\$/gi,'');if(!/^(?:\d+(?:,\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)$/.test(raw))return NaN;return Number(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw)};
+  const priceText=value=>Number(value).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const paymentLabel=method=>({'Cartão de débito':'Débito','Cartão de crédito':'Crédito'}[method]||method);
   const paymentButtons=()=>methods.map((method,index)=>`<button type="button" class="quick-payment-option" data-method="${escape(method)}" aria-pressed="false"><i data-lucide="${paymentIcons[index]}" aria-hidden="true"></i><span>${escape(paymentLabel(method))}</span></button>`).join('');
   async function renderList(host){
@@ -228,9 +230,11 @@
         </div>
         <div class="quick-pos-layout">
           <section class="catalog-card quick-pos-cart"><h3>Produtos</h3>
-            <div class="quick-search-box"><label for="quickSearch">Pesquisar produto</label><input class="form-control" id="quickSearch" type="search" placeholder="Digite o nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="quickSuggestions" aria-expanded="false">
+            <div class="quick-entry"><div class="quick-search-box"><label for="quickSearch">Pesquisar produto</label><input class="form-control" id="quickSearch" type="search" placeholder="Digite o nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="quickSuggestions" aria-expanded="false">
               <div id="quickSuggestions" role="listbox" hidden></div></div>
-            <div id="quickNotFound" class="quick-not-found" hidden><span><i data-lucide="search-x" aria-hidden="true"></i> Produto não encontrado no catálogo</span><button type="button" class="mini-btn" id="quickRegisterProduct">+ Cadastrar novo produto</button></div>
+              <div class="quick-price-box"><label for="quickUnitPrice">Valor unitário</label><input class="form-control" id="quickUnitPrice" type="text" inputmode="decimal" placeholder="R$ 0,00" autocomplete="off"></div>
+              <button type="button" class="btn btn-primary" id="quickProductAction" disabled>Adicionar à venda</button></div>
+            <div id="quickNotFound" class="quick-not-found" hidden><span><i data-lucide="search-x" aria-hidden="true"></i> Produto não encontrado no catálogo</span></div>
             <p id="quickCatalogHint" role="status" hidden></p>
             <div class="quick-cart-head" aria-hidden="true"><span>Produto</span><span>Quantidade</span><span>Valor unitário</span><span>Subtotal</span><span>Ação</span></div>
             <div id="quickCart" aria-live="polite"><p class="quick-cart-empty">Pesquise e selecione um produto para começar.</p></div>
@@ -256,7 +260,8 @@
     document.getElementById('quickHistoryTrigger').onclick=async()=>{await renderList(list);history.showModal()};
     const search=document.getElementById('quickSearch'),suggestions=document.getElementById('quickSuggestions'),hint=document.getElementById('quickCatalogHint'),cartHost=document.getElementById('quickCart');
     const notFound=document.getElementById('quickNotFound'),methodInput=document.getElementById('quickMethod'),finish=document.getElementById('quickFinish');
-    const cart=new Map();let catalog=[],matches=[],selected=-1,busy=false,catalogReady=false;
+    const unitPrice=document.getElementById('quickUnitPrice'),productAction=document.getElementById('quickProductAction');
+    const cart=new Map();let catalog=[],matches=[],selected=-1,busy=false,catalogReady=false,chosenProduct=null,registering=false,quickCategory=null;
     function totalCents(){return [...cart.values()].reduce((sum,item)=>sum+item.quantity*cents(item.product.preco_padrao),0)}
     function validCart(){return cart.size>0&&[...cart.values()].every(({product,quantity})=>Number.isSafeInteger(quantity)&&quantity>0&&cents(product.preco_padrao)>0)}
     function updateFinish(){finish.disabled=busy||!validCart()||!methodInput.value;document.getElementById('quickPaymentHint').hidden=Boolean(methodInput.value)}
@@ -274,79 +279,56 @@
       updateFinish();
     }
     function closeSuggestions(){suggestions.hidden=true;search.setAttribute('aria-expanded','false');selected=-1}
+    function updateProductAction(){
+      const query=search.value.trim(),validPrice=Number.isFinite(parsePrice(unitPrice.value))&&parsePrice(unitPrice.value)>0;
+      const newProduct=catalogReady&&query&&!chosenProduct&&!matches.length;
+      unitPrice.readOnly=Boolean(chosenProduct);
+      productAction.textContent=newProduct?'Cadastrar e adicionar':'Adicionar à venda';
+      productAction.disabled=registering||busy||!(chosenProduct?cents(chosenProduct.preco_padrao)>0:newProduct&&validPrice);
+    }
     function renderSuggestions(){
-      if(!catalogReady||!search.value.trim()){closeSuggestions();notFound.hidden=true;return}
+      if(!catalogReady||!search.value.trim()){matches=[];closeSuggestions();notFound.hidden=true;updateProductAction();return}
       matches=searchProducts(catalog,search.value).slice(0,12);selected=-1;
       notFound.hidden=Boolean(matches.length);
-      suggestions.innerHTML=matches.map((p,i)=>`<button type="button" role="option" id="quickOption${i}" aria-selected="false" data-suggestion="${i}" ${cents(p.preco_padrao)>0?'':'disabled'}><span><strong>${escape(p.nome)}</strong><small>${escape(p.categoria_nome||'')}</small></span><b>${cents(p.preco_padrao)>0?money(p.preco_padrao):'Preço não cadastrado'}</b></button>`).join('');
+      suggestions.innerHTML=matches.map((p,i)=>`<button type="button" role="option" id="quickOption${i}" aria-selected="false" data-suggestion="${i}"><span><strong>${escape(p.nome)}</strong><small>${escape(p.categoria_nome||'')}</small></span><b>${cents(p.preco_padrao)>0?money(p.preco_padrao):'Preço não cadastrado'}</b></button>`).join('');
       suggestions.hidden=!matches.length;search.setAttribute('aria-expanded',String(Boolean(matches.length)));
+      updateProductAction();
     }
     function selectProduct(product,notify=true){
       if(!product||cents(product.preco_padrao)<=0)return;
       const existing=cart.get(product.id);cart.set(product.id,{product,quantity:(existing?.quantity||0)+1});
-      renderCart();search.value='';closeSuggestions();notFound.hidden=true;if(notify)toast('Produto adicionado à venda.');search.focus();
+      renderCart();search.value='';unitPrice.value='';chosenProduct=null;matches=[];closeSuggestions();notFound.hidden=true;updateProductAction();if(notify)toast('Produto adicionado à venda.');search.focus();
     }
+    function chooseProduct(product){chosenProduct=product;search.value=product.nome;unitPrice.value=priceText(product.preco_padrao);closeSuggestions();notFound.hidden=true;updateProductAction();}
     async function quickRegisterProduct(){
-      let dialog=document.getElementById('quickProductDialog');
-      if(!dialog){
-        dialog=document.createElement('dialog');dialog.id='quickProductDialog';dialog.className='quick-client-dialog quick-product-dialog';
-        dialog.innerHTML=`<h2>Cadastrar produto por unidade</h2><form class="catalog-form" id="quickProductForm">
-          <div class="field full"><label for="quickProductName">Nome do produto</label><input id="quickProductName" name="nome" required maxlength="160"></div>
-          <div class="field"><label for="quickProductPrice">Valor unitário (R$)</label><input id="quickProductPrice" name="preco" type="text" inputmode="decimal" placeholder="0,00" required></div>
-          <div class="field"><label for="quickProductCategory">Categoria</label><select id="quickProductCategory" name="categoria_id" required></select></div>
-          <div class="field full"><label>Unidade de venda</label><div class="quick-fixed-unit">Unidade</div></div>
-          <div class="field full quick-product-matches" hidden></div><p class="field full quick-client-error" role="alert" hidden></p>
-          <div class="field full quick-client-actions"><button type="button" class="btn" data-dismiss>Cancelar</button><button type="submit" class="btn btn-primary">Cadastrar e adicionar</button></div>
-        </form>`;
-        document.body.append(dialog);
-      }
-      const registerForm=dialog.querySelector('form'),name=registerForm.elements.nome,price=registerForm.elements.preco,
-        category=registerForm.elements.categoria_id,similar=dialog.querySelector('.quick-product-matches'),error=dialog.querySelector('.quick-client-error'),submit=registerForm.querySelector('[type=submit]');
-      registerForm.reset();name.value=search.value.trim();error.hidden=true;similar.hidden=true;submit.disabled=false;
-      const showSimilar=()=>{
-        const found=name.value.trim()?searchProducts(catalog,name.value.trim()).slice(0,6):[];
-        similar.hidden=!found.length;
-        similar.innerHTML=found.length?`<strong>Produtos semelhantes já cadastrados</strong><p>Escolha um produto existente ou altere o nome pesquisado.</p>${found.map((product,index)=>`<button type="button" class="mini-btn" data-existing="${index}" ${cents(product.preco_padrao)>0?'':'disabled'}>${escape(product.nome)} · ${money(product.preco_padrao)}</button>`).join('')}`:'';
-        similar.onclick=event=>{const button=event.target.closest('[data-existing]');if(button&&!button.disabled){selectProduct(found[Number(button.dataset.existing)]);dialog.close()}};
-        return found;
-      };
-      name.oninput=showSimilar;
-      dialog.querySelector('[data-dismiss]').onclick=()=>dialog.close();
-      dialog.showModal();name.focus();showSimilar();
+      const title=search.value.trim(),amount=parsePrice(unitPrice.value);
+      if(!catalogReady||!title||!Number.isFinite(amount)||amount<=0||chosenProduct||matches.length)return;
+      registering=true;updateProductAction();hint.hidden=true;
       try{
-        let all=[],page=1,pages=1;
-        do{const response=await request(`/api/categorias?pagina=${page}&por_pagina=100`);all.push(...response.dados);pages=Number(response.total_paginas)||1;page++}while(page<=pages);
-        if(!dialog.open)return;
-        category.innerHTML=all.filter(item=>item.ativo).map(item=>`<option value="${escape(item.id)}">${escape(item.nome)}</option>`).join('');
-        if(!category.options.length)throw Error('Cadastre uma categoria em Produtos e serviços antes de adicionar um produto.');
-      }catch(cause){if(dialog.open){error.textContent=cause.message;error.hidden=false;submit.disabled=true}}
-      registerForm.onsubmit=async event=>{
-        event.preventDefault();if(submit.disabled)return;
-        const title=name.value.trim(),raw=price.value.trim().replace(/\s|R\$/gi,'');
-        const valid=/^\d+(?:,\d{1,2})?$|^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$|^\d+(?:\.\d{1,2})?$/.test(raw);
-        const amount=valid?Number(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw):NaN;
-        if(!title||!Number.isFinite(amount)||amount<=0){error.textContent='Informe nome e valor unitário maior que zero, com até dois centavos.';error.hidden=false;return}
-        submit.disabled=true;error.hidden=true;
-        try{
-          catalog=await loadProducts(true);catalogReady=true;
-          if(showSimilar().length){error.textContent='Já existem produtos semelhantes. Selecione um deles ou altere o nome.';error.hidden=false;return}
-          const product=await request('/api/produtos',{method:'POST',body:JSON.stringify({nome:title,categoria_id:category.value,descricao:'',unidade_venda:'unidade',preco_padrao:amount,permite_medida:false,ativo:true})});
-          catalog=await loadProducts(true);selectProduct(catalog.find(item=>item.id===product.id)||product,false);
-          dialog.close();toast('Produto cadastrado e adicionado à venda.');
-        }catch(cause){error.textContent=cause.message;error.hidden=false}
-        finally{submit.disabled=false}
-      };
+        catalog=await loadProducts(true);catalogReady=true;
+        const similar=searchProducts(catalog,title);
+        if(similar.length){renderSuggestions();throw Error('Já existem produtos semelhantes. Selecione uma sugestão antes de cadastrar.')}
+        if(catalog.some(product=>normalize(product.nome)===normalize(title)))throw Error('Esse produto já existe no catálogo, mas não está disponível para venda rápida por unidade. Verifique seu cadastro.');
+        if(!quickCategory){let all=[],page=1,pages=1;do{const response=await request(`/api/categorias?pagina=${page}&por_pagina=100`);all.push(...response.dados);pages=Number(response.total_paginas)||1;page++}while(page<=pages);quickCategory=all.find(item=>item.ativo&&normalize(item.nome)==='grafica rapida');}
+        if(!quickCategory)throw Error('A categoria “Gráfica Rápida” não foi encontrada. Cadastre ou ative essa categoria antes de continuar.');
+        const product=await request('/api/produtos',{method:'POST',body:JSON.stringify({nome:title,categoria_id:quickCategory.id,descricao:'',unidade_venda:'unidade',preco_padrao:amount,permite_medida:false,ativo:true})});
+        catalog=await loadProducts(true);selectProduct(catalog.find(item=>item.id===product.id)||product,false);
+        toast('Produto cadastrado na Gráfica Rápida e adicionado à venda.');
+      }catch(cause){hint.textContent=cause.message;hint.hidden=false}
+      finally{registering=false;updateProductAction()}
     }
-    document.getElementById('quickRegisterProduct').onclick=quickRegisterProduct;
-    search.oninput=renderSuggestions;
+    productAction.onclick=()=>{if(chosenProduct)selectProduct(chosenProduct);else quickRegisterProduct()};
+    unitPrice.oninput=updateProductAction;
+    unitPrice.onblur=()=>{const price=parsePrice(unitPrice.value);if(Number.isFinite(price)&&price>0)unitPrice.value=priceText(price)};
+    search.oninput=()=>{if(chosenProduct){unitPrice.value='';chosenProduct=null}renderSuggestions()};
     search.onfocus=()=>{if(catalog.length&&search.value.trim())renderSuggestions()};
     search.onkeydown=event=>{
       if(event.key==='Escape'){closeSuggestions();return}
       if(!['ArrowDown','ArrowUp','Enter'].includes(event.key))return;
-      if(event.key==='Enter'){event.preventDefault();if(!suggestions.hidden){const exact=matches.filter(p=>normalize(p.nome)===normalize(search.value));selectProduct(matches[selected]|| (exact.length===1?exact[0]:null))}return}
-      if(event.key!=='Enter'){event.preventDefault();const enabled=[...suggestions.querySelectorAll('[data-suggestion]:not(:disabled)')];if(!enabled.length)return;let index=enabled.findIndex(n=>Number(n.dataset.suggestion)===selected);index=(index+(event.key==='ArrowDown'?1:enabled.length-1))%enabled.length;selected=Number(enabled[index].dataset.suggestion);enabled.forEach(n=>n.setAttribute('aria-selected',String(Number(n.dataset.suggestion)===selected)));search.setAttribute('aria-activedescendant',enabled[index].id)}
+      if(event.key==='Enter'){event.preventDefault();if(!suggestions.hidden){const exact=matches.filter(p=>normalize(p.nome)===normalize(search.value));const product=matches[selected]|| (exact.length===1?exact[0]:null);if(product)chooseProduct(product)}return}
+      if(event.key!=='Enter'){event.preventDefault();const enabled=[...suggestions.querySelectorAll('[data-suggestion]')];if(!enabled.length)return;let index=enabled.findIndex(n=>Number(n.dataset.suggestion)===selected);index=(index+(event.key==='ArrowDown'?1:enabled.length-1))%enabled.length;selected=Number(enabled[index].dataset.suggestion);enabled.forEach(n=>n.setAttribute('aria-selected',String(Number(n.dataset.suggestion)===selected)));search.setAttribute('aria-activedescendant',enabled[index].id)}
     };
-    suggestions.onclick=event=>{const option=event.target.closest('[data-suggestion]');if(option&&!option.disabled)selectProduct(matches[Number(option.dataset.suggestion)])};
+    suggestions.onclick=event=>{const option=event.target.closest('[data-suggestion]');if(option)chooseProduct(matches[Number(option.dataset.suggestion)])};
     document.addEventListener('click',event=>{if(!search.closest('.quick-search-box')?.contains(event.target))closeSuggestions()},{signal:quickController.signal});
     document.addEventListener('quick-pos-reload',async()=>{try{catalog=await loadProducts(true);catalogReady=true;hint.hidden=true;renderSuggestions()}catch(error){hint.textContent=error.message;hint.hidden=false}},{signal:quickController.signal});
     cartHost.onclick=event=>{const row=event.target.closest('[data-product-id]');if(!row)return;const id=row.dataset.productId,item=cart.get(id);if(!item)return;if(event.target.closest('[data-remove]')){cart.delete(id);toast('Produto removido da venda.')}else if(event.target.closest('[data-qty]'))item.quantity=Math.max(1,item.quantity+Number(event.target.closest('[data-qty]').dataset.qty));else return;renderCart()};
