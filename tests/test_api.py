@@ -64,9 +64,10 @@ class ApiTestCase(unittest.TestCase):
         """Monta no banco isolado uma venda parcial anterior à regra de quitação integral."""
         value = float(payload['valor_vendido'])
         paid = float(payload.get('valor_pago', 0))
+        legacy_method = payload.get('forma_pagamento') or 'PIX'
         _, sale = self.request('/api/vendas-rapidas', 'POST', {
             **payload, 'valor_pago': value,
-            'forma_pagamento': payload.get('forma_pagamento') or 'PIX',
+            'forma_pagamento': legacy_method if legacy_method in ('PIX', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito') else 'PIX',
         })
         with sqlite3.connect(self.server.application.settings.database_path) as connection:
             connection.execute('UPDATE vendas_rapidas SET valor_pago=? WHERE id=?', (paid, sale['id']))
@@ -75,6 +76,8 @@ class ApiTestCase(unittest.TestCase):
             if paid:
                 connection.execute('UPDATE vendas_rapidas_pagamentos SET valor=? WHERE venda_rapida_id=?',
                                    (paid, sale['id']))
+                connection.execute('UPDATE vendas_rapidas_pagamentos SET forma_pagamento=? WHERE venda_rapida_id=?',
+                                   (legacy_method, sale['id']))
             else:
                 connection.execute('DELETE FROM vendas_rapidas_pagamentos WHERE venda_rapida_id=?', (sale['id'],))
         return {**sale, 'data_venda': payload.get('data_venda', sale['data_venda']),
@@ -1515,6 +1518,14 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(sale['valor_pago'], 2)
         _, payments = self.request(f"/api/vendas-rapidas/{sale['id']}/pagamentos")
         self.assertEqual((len(payments), payments[0]['forma_pagamento']), (1, 'Cartão de crédito'))
+        for method in ('PIX', 'Dinheiro', 'Cartão de débito'):
+            _, another = self.request('/api/vendas-rapidas', 'POST', {**base, 'forma_pagamento': method})
+            _, registered = self.request(f"/api/vendas-rapidas/{another['id']}/pagamentos")
+            self.assertEqual(registered[0]['forma_pagamento'], method)
+        for method in ('Transferência', 'Boleto', 'Link de pagamento', 'Outro'):
+            with self.assertRaises(HTTPError) as invalid:
+                self.request('/api/vendas-rapidas', 'POST', {**base, 'forma_pagamento': method})
+            self.assertEqual(invalid.exception.code, 400)
 
 
     def test_administrador_cadastra_e_lista_usuarios(self):
